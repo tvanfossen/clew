@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: MIT
+"""The thin stdio proxy each session runs in front of the shared daemon (2.3).
+
+Owner Q/A 2026-11-27: a THIN stdio proxy per session, because the client documents no ordering
+between a plugin's SessionStart hook and its MCP connection and a failed first HTTP connection
+needs a manual reconnect. The proxy holds no index, no watcher and no builds: it imports nothing
+from `clew` (so it does not load the pipeline), starts the daemon when none answers, and relays
+each JSON-RPC line to it with the session's project.
+
+@brief Tests for clew_proxy.
+@version 1
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("mcp", reason="the MCP SDK is a REQUIRED dependency")
+
+import clew_proxy
+from clew.mcp_server import state as st
+from clew.mcp_server.daemon import daemon_dir, read_info
+
+ROOT = Path(__file__).resolve().parents[1]
+INIT = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "0"},
+    },
+}
+CALL = {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/call",
+    "params": {"name": "dossier", "arguments": {"subject": "sensor_poll"}},
+}
+
+
+def test_the_proxy_loads_nothing_from_clew() -> None:
+    """@brief A session proxy must not import the pipeline (measured: +63 MB for `import clew`)."""
+    out = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import clew_proxy, sys; print(sorted(m for m in sys.modules if m == 'clew' or m.startswith('clew.')))",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=60,
+        check=True,
+    )
+    assert out.stdout.strip() == "[]", out.stdout
+
+
+@pytest.mark.parametrize(
+    "env",
+    [{}, {"XDG_STATE_HOME": "/tmp/x"}, {"CLEW_STATE_HOME": "/tmp/y"}],
+)
+def test_the_proxy_finds_the_daemon_where_the_server_puts_it(
+    env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """@brief One state root, computed twice (the proxy cannot import it), always equal."""
+    for key in ("XDG_STATE_HOME", "CLEW_STATE_HOME"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert clew_proxy.state_home() == st.state_home()
+    assert clew_proxy.daemon_dir() == daemon_dir()
+
+
+def _session(tmp_path: Path, rich_db: Path) -> tuple[dict[str, str], Path, Path]:
+    """@brief A state home with one built index, and a proxy environment. @return (env, home, repo)."""
+    home = tmp_path / "state"
+    registry = st.TargetRegistry(home)
+    repo = tmp_path / "alpha"
+    repo.mkdir()
+    target = registry.register(repo)
+    Path(target.db_path).write_bytes(rich_db.read_bytes())
+    env = dict(
+        os.environ,
+        CLEW_STATE_HOME=str(home),
+        CLAUDE_PROJECT_DIR=str(repo),
+        CLEW_DAEMON_IDLE_SECONDS="3",
+        CLEW_REFRESH_INTERVAL="0",
+        PYTHONPATH=str(ROOT),
+    )
+    return env, home, repo
+
+
+def _exchange(proc: subprocess.Popen, message: dict) -> dict:
+    """@brief Write one line, read one line. @return The parsed reply."""
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line, proc.stderr.read() if proc.poll() is not None else "no reply"
+    return json.loads(line)
+
+
+def _wait_gone(home: Path, timeout: float = 20.0) -> None:
+    """@brief Wait for the idle daemon to exit and unpublish itself."""
+    deadline = time.monotonic() + timeout
+    while read_info(daemon_dir(home)) is not None and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert read_info(daemon_dir(home)) is None, "the daemon did not idle out"
+
+
+def test_the_proxy_starts_a_daemon_relays_and_restarts_it_after_an_idle_exit(
+    tmp_path: Path, rich_db: Path
+) -> None:
+    """@brief First request starts the daemon; replies answer for the session's project; a daemon
+    that idled out is started again by the next request, which still answers.
+    """
+    env, home, repo = _session(tmp_path, rich_db)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "clew_proxy"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        cwd=ROOT,
+    )
+    try:
+        init = _exchange(proc, INIT)
+        assert "result" in init, init
+        first = read_info(daemon_dir(home))
+        assert first is not None, "the proxy did not start a daemon"
+        reply = _exchange(proc, CALL)
+        assert str(repo) in reply["result"]["content"][0]["text"]
+        _wait_gone(home)
+        again = _exchange(proc, {**CALL, "id": 3})
+        assert str(repo) in again["result"]["content"][0]["text"], again
+        second = read_info(daemon_dir(home))
+        assert second is not None and second.pid != first.pid
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=20)
+    _wait_gone(home)
+
+
+def test_the_plugin_runs_the_proxy() -> None:
+    """@brief The plugin's MCP entry is the session proxy, at the pinned release."""
+    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
+    args = plugin["mcpServers"]["clew"]["args"]
+    assert args[-1] == "clew-proxy" and any(a.startswith("clew-trace==") for a in args), args

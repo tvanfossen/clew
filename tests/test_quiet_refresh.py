@@ -218,3 +218,40 @@ def test_the_idle_window_reads_the_environment() -> None:
     assert idle_window({}) == server_module.DEFAULT_IDLE_SECONDS == 600
     assert idle_window({server_module.IDLE_ENV: "60"}) == 60
     assert idle_window({server_module.IDLE_ENV: "never"}) == 600
+
+
+@pytest.mark.anyio
+async def test_one_server_answers_each_request_for_its_own_project(
+    tmp_path: Path, rich_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """THE SHARED SERVER (2.3, owner Q/A 2026-11-27: one daemon per machine, a thin proxy per
+    session). Each request carries its session's project; the default target of that request is
+    that project, and the background set is every project with a call inside the idle window.
+
+    @brief Per-request default target and a per-project background set.
+    """
+    from clew.mcp_server.server import REQUEST_PROJECT
+
+    registry = st.TargetRegistry(tmp_path / "state")
+    _mcp, state = build_server(registry)
+    repos = {}
+    for name in ("alpha", "beta"):
+        repo = tmp_path / name
+        repo.mkdir()
+        target = registry.register(repo)
+        Path(target.db_path).write_bytes(rich_db.read_bytes())
+        repos[name] = (str(repo), target)
+    for name, (repo, target) in repos.items():
+        token = REQUEST_PROJECT.set(repo)
+        try:
+            state._note_call()
+            assert state._current_active().slug == target.slug, name
+            assert state.tools.dossier("sensor_poll").get("target") == repo, name
+        finally:
+            REQUEST_PROJECT.reset(token)
+    assert state.active is None, "no request project: the process default, unset here"
+    monkeypatch.setattr(state, "_data_stale", lambda _t: True)
+    monkeypatch.setattr(state, "_try_fast", lambda _t: True)
+    assert sorted(await state.refresh_touched()) == sorted(t.slug for _r, t in repos.values())
+    state._project_calls[repos["alpha"][0]] -= idle_window({}) + 1
+    assert await state.refresh_touched() == [repos["beta"][1].slug], "alpha went idle"

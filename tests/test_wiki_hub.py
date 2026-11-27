@@ -366,7 +366,7 @@ def test_the_refresh_loop_tells_the_hub_what_it_refreshed(monkeypatch: pytest.Mo
     from clew.mcp_server.server import _parent_pid
 
     server._pending_full = {"a-123456": None}
-    server._last_call, server._idle, server._file_event = None, 600.0, False
+    server._project_calls, server._idle, server._file_event = {}, 600.0, False
     server._parent, server.on_orphaned = _parent_pid(), None
 
     async def run() -> None:

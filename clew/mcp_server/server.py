@@ -111,6 +111,7 @@ still cannot take the server process down.
 from __future__ import annotations
 
 import argparse
+import contextvars
 import functools
 import inspect
 import os
@@ -806,6 +807,14 @@ DEFAULT_IDLE_SECONDS = 600.0
 ## How often a quiet loop checks that its parent process is still the one that started it.
 _PARENT_CHECK_SECONDS = 60.0
 
+## THE PROJECT A REQUEST IS FOR (2.3, the shared server). A daemon serving every session on the
+## machine learns each request's project from the session's proxy and sets this for the request;
+## the default target, the per-project call times and the background set all key on it. Unset
+## (None) in a stdio server, whose one project is its launch directory.
+REQUEST_PROJECT: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "clew_request_project", default=None
+)
+
 ## HOW LONG A QUERY WAITS FOR THE FIRST BUILD IT STARTED BEFORE REFUSING WITH "BUILDING". Sized so a
 ## small repository's first build finishes inside the call that asked for it — the call just
 ## answers — while a large one's refusal arrives well inside any client's tool timeout. The build
@@ -1294,11 +1303,14 @@ class DocsDbServer:
     ## v10 (1.3.6): holds the file watcher and the loop's wake event.
     ## v11: holds the wiki hub while it runs (round 3, P4c-2a).
     ## v12: the quiet-refresh state: last call, idle window, pending full builds, parent (2.3)
-    ## @version 12
+    ## v13: per-project defaults and call times, for the shared daemon (2.3)
+    ## @version 13
     ## @utility
     def __init__(self, registry: TargetRegistry | None = None) -> None:
         self.registry = registry if registry is not None else TargetRegistry()
-        self.active: Target | None = None
+        ## 2.3: `active` is a property: the process default, or the request's project's own.
+        self._default_active: Target | None = None
+        self._project_active: dict[str, Target | None] = {}
         self.tier1_active = False
         ## HOW `self.active` was arrived at — one of `state.TARGET_SOURCE_*`, or None
         ## while there is no target. Not decoration: `invalidate_roots_target` reads it
@@ -1326,7 +1338,8 @@ class DocsDbServer:
         ## before the first), which decides whether background work runs at all; the indexes a
         ## QUERY fast-refreshed, each owed ONE full build in the background and then dropped; and
         ## whether a file event (not just a call) woke the loop.
-        self._last_call: float | None = None
+        ## Keyed by REQUEST_PROJECT (None: the stdio server's own project).
+        self._project_calls: dict[str | None, float] = {}
         self._idle = idle_window()
         self._pending_full: dict[str, Target] = {}
         self._file_event = False
@@ -1348,6 +1361,72 @@ class DocsDbServer:
         )
         ## The wiki hub while it runs (round 3, P4c), else None.
         self.wiki_hub: Any = None
+
+    ## @brief The default target for this request: the request's project's, or the process's.
+    ## @return The Target, or None.
+    ## @version 1
+    ## @req REQ-DDB-MCP-001
+    @property
+    def active(self) -> Target | None:
+        """ONE SERVER, MANY SESSIONS (2.3). A stdio server has one default, its launch directory.
+        A shared daemon has one per project, resolved on the first request that names it, from
+        the same registry and with the same first-party preference `adopt` applies.
+
+        @brief The request-scoped default target.
+        @return Target or None.
+        """
+        project = REQUEST_PROJECT.get()
+        if project is None:
+            return self._default_active
+        if project not in self._project_active:
+            self._project_active[project] = self._project_default(project)
+        return self._project_active[project]
+
+    ## @brief Set the default target for this request's project, or the process's.
+    ## @param value The Target, or None.
+    ## @version 1
+    ## @utility
+    @active.setter
+    def active(self, value: Target | None) -> None:
+        """@brief Store the default where the getter reads it."""
+        project = REQUEST_PROJECT.get()
+        if project is None:
+            self._default_active = value
+        else:
+            self._project_active[project] = value
+
+    ## @brief A project's default target, as `adopt` would choose it, without adopting.
+    ## @param project The project directory a request named.
+    ## @return Its preferred Target, or None when it is not a directory.
+    ## @version 1
+    ## @utility
+    def _project_default(self, project: str) -> Target | None:
+        """@brief Resolve a project directory to its default target. @return Target or None."""
+        if not Path(project).expanduser().is_dir():
+            return None
+        indexes = repo_indexes(self.registry, target_for(project, self.registry.home).repo_path)
+        return indexes.preferred() or indexes.whole
+
+    ## @brief The time of the stdio server's last call (its own project).
+    ## @return Monotonic seconds, or None before the first call.
+    ## @version 1
+    ## @utility
+    @property
+    def _last_call(self) -> float | None:
+        """@brief The process-default project's last call. @return Seconds or None."""
+        return self._project_calls.get(None)
+
+    ## @brief Set the stdio server's last call time.
+    ## @param value Monotonic seconds, or None to forget it.
+    ## @version 1
+    ## @utility
+    @_last_call.setter
+    def _last_call(self, value: float | None) -> None:
+        """@brief Set or clear. @return None."""
+        if value is None:
+            self._project_calls.pop(None, None)
+        else:
+            self._project_calls[None] = value
 
     ## @brief The build lock for one repository, allocated on first contention.
     ## @param repo_path Resolved repo path identifying the target.
@@ -1814,7 +1893,8 @@ class DocsDbServer:
 
     ## @brief The background set: the own project while in use, and the pending full builds.
     ## @return [(target, owed)]: owed is True for a query's one pending full build.
-    ## @version 1
+    ## v2: per project for the shared daemon (2.3)
+    ## @version 2
     ## @utility
     def _background_targets(self) -> list[tuple[Target, bool]]:
         """A PENDING ENTRY IS TAKEN, NOT READ: it is owed one build, whatever that build finds.
@@ -1822,12 +1902,11 @@ class DocsDbServer:
         @brief Collect this pass's targets.
         @return Pairs.
         """
-        own = self._own_project()
-        owed = [
-            (t, True) for slug, t in self._pending_full.items() if own is None or slug != own.slug
-        ]
+        own = self._own_projects()
+        slugs = {t.slug for t in own}
+        owed = [(t, True) for slug, t in self._pending_full.items() if slug not in slugs]
         self._pending_full.clear()
-        return ([(own, False)] if own is not None else []) + owed
+        return [(t, False) for t in own] + owed
 
     ## @brief Refresh one background target if it needs it.
     ## @param target The target.
@@ -1851,23 +1930,38 @@ class DocsDbServer:
         await self._refresh_stale(target, fast=not (derived or owed), background=True)
         return True
 
-    ## @brief The session's own project, while the session is in use.
-    ## @return Its Target, or None when idle or there is none.
+    ## @brief Every project in use: its default target, for each with a call inside the idle window.
+    ## @return Targets, one per project, in no particular order.
     ## @version 1
     ## @utility
-    def _own_project(self) -> Target | None:
-        """@brief The default target if the last call was within the idle window. @return Target."""
-        if self._last_call is None or time.monotonic() - self._last_call > self._idle:
-            return None
-        try:
-            return self._current_active()
-        except Exception:
-            logger.debug("background refresh: the default target does not resolve")
-            return None
+    def _own_projects(self) -> list[Target]:
+        """A stdio server has at most one (its launch directory); a shared daemon has one per
+        session that is in use. Each is resolved under its own REQUEST_PROJECT, so the default
+        follows a first-party index built elsewhere exactly as a query would.
+
+        @brief The projects in use.
+        @return Targets.
+        """
+        now, found = time.monotonic(), {}
+        for project, last in list(self._project_calls.items()):
+            if now - last > self._idle:
+                continue
+            token = REQUEST_PROJECT.set(project)
+            try:
+                target = self._current_active()
+            except Exception:
+                logger.debug("background refresh: the default for %s does not resolve", project)
+                target = None
+            finally:
+                REQUEST_PROJECT.reset(token)
+            if target is not None:
+                found[target.slug] = target
+        return list(found.values())
 
     ## @brief Record a tool call: the session is in use, and the loop re-checks its watches.
     ## @return None.
-    ## @version 1
+    ## v2: per project for the shared daemon (2.3)
+    ## @version 2
     ## @utility
     def _note_call(self) -> None:
         """RUNS ON THE LOOP, so the event is set directly. A call alone does not refresh; it only
@@ -1876,7 +1970,7 @@ class DocsDbServer:
         @brief Mark the session in use.
         @return None.
         """
-        self._last_call = time.monotonic()
+        self._project_calls[REQUEST_PROJECT.get()] = time.monotonic()
         if self._wake is not None:
             self._wake.set()
 
@@ -1888,7 +1982,8 @@ class DocsDbServer:
     ## v4 (2.3, owner Q/A 2026-11-27): the language-server rules. Watches the own project only,
     ## and only while in use; no interval sweep where a watch is running; a 1 s debounce; ends
     ## the server when its parent is gone
-    ## @version 4
+    ## v5: watches every project in use (2.3, shared daemon)
+    ## @version 5
     ## @req REQ-DDB-MCP-004
     async def keep_current(self, interval: float) -> None:
         """WOKEN BY A SAVE, NOT A TIMER. Each pass reconciles the watch with the own project (none
@@ -1904,11 +1999,9 @@ class DocsDbServer:
         self._wake = anyio.Event()
         try:
             while not self._orphaned():
-                own = self._own_project()
-                self._watcher.sync({own.repo_path} if own is not None else set())
-                sweep = self._pending_full or (
-                    own is not None and not self._watcher.watching(own.repo_path)
-                )
+                roots = {t.repo_path for t in self._own_projects()}
+                self._watcher.sync(roots)
+                sweep = self._pending_full or any(not self._watcher.watching(r) for r in roots)
                 await self._wait_for_work(interval if sweep else self._quiet_wait())
                 if sweep or self._file_event:
                     self._file_event = False
@@ -1949,18 +2042,20 @@ class DocsDbServer:
 
     ## @brief How long a loop with nothing to sweep waits before looking again.
     ## @return Seconds: until the session goes idle, at most `_PARENT_CHECK_SECONDS`.
-    ## @version 1
+    ## v2: per project for the shared daemon (2.3)
+    ## @version 2
     ## @utility
     def _quiet_wait(self) -> float:
         """@brief Time to the idle boundary, capped. @return Seconds."""
-        if self._last_call is None:
+        if not self._project_calls:
             return _PARENT_CHECK_SECONDS
-        left = self._idle - (time.monotonic() - self._last_call)
+        left = self._idle - (time.monotonic() - max(self._project_calls.values()))
         return max(0.05, min(left, _PARENT_CHECK_SECONDS)) if left > 0 else _PARENT_CHECK_SECONDS
 
     ## @brief Whether the process that started this server is gone, and if so, end serving.
     ## @return True when orphaned.
-    ## @version 1
+    ## v2: per project for the shared daemon (2.3)
+    ## @version 2
     ## @utility
     def _orphaned(self) -> bool:
         """A LANGUAGE SERVER EXITS WITH ITS CLIENT (`processId` in `initialize`). A stdio server
@@ -1970,7 +2065,7 @@ class DocsDbServer:
         @brief Detect a lost parent.
         @return Bool.
         """
-        if _parent_pid() == self._parent:
+        if self._parent is None or _parent_pid() == self._parent:
             return False
         logger.warning("clew-mcp: the parent process %d is gone; ending this server", self._parent)
         if self.on_orphaned is not None:
@@ -3844,8 +3939,9 @@ async def serve(
         wikihub.stop(hub, state_home())
 
 
-## @brief Entry point — run the server over stdio.
-## @version 6
+## @brief Entry point — run the server over stdio, or as the shared daemon.
+## v7: `--daemon`, the shared per-machine server (2.3, owner Q/A 2026-11-27)
+## @version 7
 ## @req REQ-DDB-MCP-001
 def main() -> None:
     """Run the clew MCP server on the stdio transport.
@@ -3874,8 +3970,23 @@ def main() -> None:
             "under a client that supplies either of those."
         ),
     )
+    ## 2.3 (owner Q/A 2026-11-27): the ONE shared server per machine, which each session reaches
+    ## through `clew-proxy`. It has no startup target: every request names its project.
+    parser.add_argument(
+        "--daemon",
+        action="store_true",
+        help=(
+            "Run the shared per-machine server on 127.0.0.1 (stateless Streamable HTTP, token-"
+            "gated) instead of stdio. Sessions reach it through clew-proxy, which starts it."
+        ),
+    )
     args = parser.parse_args()
     mcp, state = build_server()
+    if args.daemon:
+        from .daemon import run_daemon
+
+        anyio.run(run_daemon, mcp, state, refresh_interval())
+        return
     state.resolve_startup_target(args.repo)
     anyio.run(serve, mcp, state, refresh_interval())
 

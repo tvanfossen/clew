@@ -134,6 +134,15 @@ Two wiki features, both off by default, widen what a running clew touches:
   DevOps' REST API, with a token from the environment. It reads the repository's open issues,
   and only that tracker is contacted.
 
+**The shared MCP daemon** (2.3, how the Claude Code plugin runs clew) is a listener as well.
+`clew-mcp --daemon` serves MCP on 127.0.0.1, on a port the OS picks, to every session on the
+machine; each session reaches it through `clew-proxy`, which starts it when none answers. Every
+request needs a bearer token, written to `daemon/<version>/token` under the state root with mode
+0600 at creation; a request without it gets 401 and never reaches MCP. The Host header must be
+loopback (DNS rebinding) and a browser `Origin` is refused. Anything that can read the token file
+can query and rebuild every index on the machine, through the same tools a session has. The
+daemon exits after `CLEW_DAEMON_IDLE_SECONDS` (default 1800) with no request.
+
 ### 10. Nothing here is a vulnerability report
 
 The ten positions above are the design. Reporting one back as a finding is useful only if it

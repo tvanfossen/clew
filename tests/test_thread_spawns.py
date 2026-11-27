@@ -594,3 +594,34 @@ def test_a_wrapped_entry_argument_still_resolves() -> None:
     assert entries == ["ThreadMainHandler"] * 3, (
         f"a cast or parenthesised entry argument must resolve like a bare one, got {entries}"
     )
+
+
+def test_a_local_receiver_built_by_its_class_resolves_the_entry(tmp_path) -> None:
+    """FOUND BY THE SELF-INDEX TEST (2.3, clew_proxy): `pool.submit(relay.forward, line)` with
+    `relay = Relay(...)` in the same function left the entry NULL although `forward` is a
+    function the index knows. The receiver is a local whose ONE assignment is a constructor
+    call, so its class is known: the entry is `Relay.forward`, resolved exactly. Two classes
+    with a `forward` here, so a tail fallback could not have picked the right one.
+
+    @brief A local constructed receiver qualifies the entry with its class.
+    """
+    import sqlite3
+
+    from clew.cli import _build_argparser, _run_pipeline
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "worker.py").write_text(
+        '"""@brief W."""\nimport threading\n\n\nclass Relay:\n    """@brief R."""\n\n'
+        '    def forward(self):\n        """@brief F."""\n\n\nclass Other:\n    """@brief O."""\n\n'
+        '    def forward(self):\n        """@brief F."""\n\n\n'
+        'def main():\n    """@brief M."""\n    relay = Relay()\n'
+        "    threading.Thread(target=relay.forward).start()\n"
+    )
+    db = tmp_path / "x.db"
+    _run_pipeline(_build_argparser().parse_args(["--output", str(db), "--repo-root", str(repo)]))
+    conn = sqlite3.connect(db)
+    rows = conn.execute(
+        "SELECT m.scope, m.name FROM threads t JOIN memberdef m ON m.rowid = t.entry_memberdef_rowid"
+    ).fetchall()
+    assert rows and all(scope.endswith("Relay") and name == "forward" for scope, name in rows), rows

@@ -12,7 +12,7 @@
     "clew": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "clew-trace==2.2.0", "clew-mcp"],
+      "args": ["--from", "clew-trace==2.2.0", "clew-proxy"],
       "env": { "CLEW_WIRE": "compact" },
       "alwaysLoad": true
     }

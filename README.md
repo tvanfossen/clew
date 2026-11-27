@@ -30,7 +30,9 @@ flowchart LR
   event, not a poll; a burst of writes is one refresh, run at low CPU and disk priority). Any
   other repository is refreshed when it is queried. After `CLEW_IDLE_SECONDS` (default 600) with
   no tool call, the server does no background work at all, and it exits when the session's
-  process is gone. A query against a stale index refreshes it before answering, and only edited
+  process is gone. In Claude Code every session shares ONE clew server per machine: each
+  session runs only a small relay (`clew-proxy`, about 20 MB), which starts the shared server
+  when none is running. A query against a stale index refreshes it before answering, and only edited
   files are re-parsed. Separate git worktrees get separate indexes.
 - **A wiki generated from the index.** Requirements and the tests that verify them, sequence
   flows, a system map and a page per function, built as a static site, as Markdown for a GitHub

@@ -40,6 +40,7 @@ existence — the `requirements.py` precedent.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -1208,13 +1209,49 @@ def _py_matched_patterns(
     return list(patterns_by_name.get(resolved if resolved is not None else dotted, ()))
 
 
+## A local's assignment from a CLASS constructor: `name = Pkg.Class(...)`, the class segment
+## capitalised (PEP 8), so `r = helpers()` (a function) is never read as a type.
+_CONSTRUCTED = r"^[ \t]*{name}[ \t]*(?::[^=\n]*)?=[ \t]*((?:[A-Za-z_]\w*\.)*[A-Z]\w*)[ \t]*\("
+
+
+## @brief Qualify `local.method` with the class the local was constructed from, in its function.
+## @param node The spawn call node.
+## @param src_bytes The file's raw bytes.
+## @param qualified The entry text, `head.method`.
+## @return `Class.method`, or None when the head is not one local built once by a constructor.
+## @version 1
+## @utility
+def _constructed_receiver(node: Any, src_bytes: bytes, qualified: str) -> str | None:
+    """2.3, FOUND BY THE SELF-INDEX TEST: `pool.submit(relay.forward, line)` with `relay =
+    Relay(...)` above it stayed NULL. The receiver's type is not guessed: the enclosing function
+    must assign the head EXACTLY ONCE, from a call to a capitalised (class) name. Anything else,
+    a second assignment, a factory function or a parameter, leaves the entry as it was.
+
+    @brief Receiver type from a single local constructor assignment.
+    @return The class-qualified entry, or None.
+    """
+    head, _, method = qualified.partition(".")
+    if not method or "." in method or not head.isidentifier() or head == "self":
+        return None
+    scope = node.parent
+    while scope is not None and scope.type != "function_definition":
+        scope = scope.parent
+    if scope is None:
+        return None
+    body = src_bytes[scope.start_byte : node.start_byte].decode("utf-8", "replace")
+    found = set(re.findall(_CONSTRUCTED.format(name=re.escape(head)), body, re.MULTILINE))
+    assigned = re.findall(rf"^[ \t]*{re.escape(head)}[ \t]*(?::[^=\n]*)?=(?!=)", body, re.MULTILINE)
+    return f"{found.pop()}.{method}" if len(found) == 1 and len(assigned) == 1 else None
+
+
 ## @brief Resolve one matched Python spawn call into a _SpawnSite.
 ## @param node The matched `call` node.
 ## @param src_bytes The file's raw bytes.
 ## @param pattern The matched spawn pattern.
 ## @param classes Class byte ranges, to qualify a `self.method` entry.
 ## @return The resolved spawn site, or None when the entry is not resolvable.
-## @version 1
+## v2: a local receiver built by its class qualifies the entry (2.3)
+## @version 2
 ## @utility
 def _resolve_py_spawn_site(
     node: Any,
@@ -1260,6 +1297,7 @@ def _resolve_py_spawn_site(
     ## head is a CLASS. Assigning the bare call would have turned every working class-qualified
     ## entry into None and destroyed the one form that already resolved. The test that caught this
     ## asserts `Holder._run` survives, which is why it is in the same test as the fix.
+    qualified_entry = _constructed_receiver(node, src_bytes, qualified_entry) or qualified_entry
     qualified_entry = bindings.resolve(qualified_entry) or qualified_entry
     thread_name = _py_thread_name(node, src_bytes, pattern) or qualified_entry
     return _SpawnSite(thread_name, entry_tail, pattern.kind, qualified_entry, SCOPE_SEP_PY)
@@ -1348,7 +1386,9 @@ class _SpawnHarvester(Harvester):
     ## 10 (2.1): each site carries its lifecycle and line (`threadlife`); a payload cached at 8
     ##    never looked, and folds to NULL rather than "unknown". (9 was this commit's development
     ##    value: a local cache holds payloads from its unfinished detector, so it is skipped.)
-    stage_version = 10
+    ## 11 (2.3): a Python `local.method` entry is qualified by the class the local was built
+    ##    from (`_constructed_receiver`); a payload cached at 10 holds it unqualified.
+    stage_version = 11
     label = "thread spawns"
 
     ## @brief Store the spawn-pattern map plus the manifest-derived cache key.

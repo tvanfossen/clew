@@ -78,6 +78,9 @@ dependencies = [
     # two-tier refresh (1.3.6, owner 2026-11-13): a save queues the fast tier within ~100 ms
     # instead of waiting for the next 15 s stat sweep. Capped at the next major.
     "watchdog>=6,<7",
+    # The shared daemon's HTTP server (2.3, `clew-mcp --daemon`). Already installed with the MCP
+    # SDK; declared because clew imports it directly. Capped below the next major.
+    "uvicorn>=0.30,<1",
     # tomllib is stdlib only from 3.11; below that the backport IS the parser.
     'tomli>=2,<3; python_version < "3.11"',
 ]
@@ -88,6 +91,9 @@ clew-mcp = "clew.mcp_server.server:main"
 ## The PostToolUse hook. A console script rather than a shell file so the plugin never ships a
 ## shell command line, and so the entry point is the same installed package the server is.
 clew-hook = "clew_hook:main"
+## The per-session stdio proxy to the shared daemon (2.3). Top-level and stdlib-only, like
+## clew_hook, so a session does not load the pipeline: `import clew` alone measured +63 MB.
+clew-proxy = "clew_proxy:main"
 ## The doxygen gate (absorbed doxygen-guard). The same entry point as `clew guard`; a console
 ## script of its own because it is what the published pre-commit hook runs.
 clew-guard = "clew.guard.main:cli_main"
@@ -142,7 +148,7 @@ Issues = "https://github.com/tvanfossen/clew/issues"
 ## `.pth` puts the source root on `sys.path` and `import clew_hook` succeeds locally either way.
 ## This is the project's own most-repeated defect — an accepted-but-unread key — reached through
 ## the build backend. `test_wheel_contains_every_console_script_module` is the guard.
-only-include = ["clew", "clew_hook.py"]
+only-include = ["clew", "clew_hook.py", "clew_proxy.py"]
 
 ## SKILLS.md IS THE ONE DOCUMENT A CONSUMER IS POINTED AT, AND 1.1.0 SHIPPED WITHOUT IT. It stays
 ## canonical at the repository root — `AGENTS.md` links it by that path and so does the README —
@@ -162,6 +168,7 @@ only-include = ["clew", "clew_hook.py"]
 include = [
     "/clew",
     "/clew_hook.py",
+    "/clew_proxy.py",
     "/tests",
     "/docs",
     "/README.md",
