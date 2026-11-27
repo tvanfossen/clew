@@ -102,6 +102,13 @@ counts the two as one function), and `unmapped` /
 `unmapped_files` for changes that reach no requirement. A deleted path and a submodule bump are
 listed under `unmapped_files`; neither is opened.
 
+The caller walk also starts from every method a changed function overrides (production code
+calls the base), naming the base in `via` as `Scope::name`, and follows shared-key writer→reader
+edges above low confidence. Each changed function lists `direct_tests`: the tests that call it,
+directly or through one test helper (a Catch2 case by its title). A change no requirement reaches
+but a test calls goes under `direct_tested`, not `unmapped`. A Catch2 case whose line doxygen
+misplaces by more than three lines keeps its macro name rather than borrow a neighbour's title.
+
 ## Migrating from doxygen-guard
 
 1. Change the hook's `repo:` and `rev:` lines to point here, and the id from

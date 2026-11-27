@@ -106,7 +106,7 @@ document.querySelectorAll('.flow-block').forEach(function(block){
  var WPM=238,MIN_MS=1500,timer=null,speedEl=block.querySelector('[data-flow-speed]');
  var modal=document.getElementById('clew-modal'),wrap=block.querySelector('.flow-wrap'),home=wrap&&wrap.parentNode;
  var stage=null,presenting=false;
- function words(s){return [s.caller,s.callee,s.brief,s.call].join(' ').split(/\s+/).filter(Boolean).length;}
+ function words(s){return [s.caller,s.callee,s.brief,s.call].join(' ').split(/\\s+/).filter(Boolean).length;}
  function dwell(i){var s=data[i]||{},sp=speedEl?+speedEl.value:1;return Math.max(MIN_MS,words(s)/WPM*60000)/(sp||1);}
  function now(i){if(!presenting)return;var b=build(i),box=stage.querySelector('.flow-now');if(!b||!box)return;
   box.textContent='';

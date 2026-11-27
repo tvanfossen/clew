@@ -35,6 +35,8 @@ NO_INDEX = "no index to walk callers"
 NO_CALLER = f"no @req caller within {VIA_DEPTH} calls"
 ## Test code implements no requirement, so it is not walked (found running entropic's v2.14.6).
 TEST_CODE = "test code"
+## How far doxygen's line for a Catch2 case macro may sit from the macro's own line.
+_CASE_SLACK = 3
 ## The languages whose test files hold Catch2 cases.
 _CATCH2_SUFFIXES = (".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh")
 
@@ -202,6 +204,88 @@ class Reach:
             conn.close()
         return sorted(str(r) for (r,) in rows)
 
+    ## @brief The tests that call a changed function, directly or through one test helper.
+    #  @details clew#76 item 3 (entropic: `ThroughputTracker::reset`, called only by its unit
+    #  test): such a test covers the function with or without a requirement tag. A Catch2 case is
+    #  named by its title; a caller in test code that is not itself a test (a rig, a fixture
+    #  helper) is looked through ONE hop to the tests calling it.
+    #  @version 1.1
+    #  @req REQ-DDB-GUARD-010
+    #  @param changed The changed function.
+    #  @return [TestRef], by file then name; empty with no index.
+    def direct_tests(self, changed: Any) -> list[TestRef]:
+        if self.db is None:
+            return []
+        conn = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)
+        try:
+            refs: set[TestRef] = set()
+            for rowid in _rowids(conn, changed):
+                for caller in self._test_callers(conn, rowid):
+                    refs |= self._as_tests(conn, caller)
+        finally:
+            conn.close()
+        return sorted(refs, key=lambda r: (r.file, r.name))
+
+    ## @brief A row's non-fuzzy callers that live in test code.
+    #  @version 1.0
+    #  @utility
+    #  @return [(rowid, name, line, file)].
+    def _test_callers(
+        self, conn: sqlite3.Connection, rowid: int
+    ) -> list[tuple[int, str, int, str]]:
+        rows = conn.execute(
+            "SELECT DISTINCT m.rowid, m.name, COALESCE(m.line, 0), p.name FROM call_edges ce "
+            "JOIN memberdef m ON m.rowid = ce.caller_rowid "
+            "JOIN path p ON p.rowid = COALESCE(NULLIF(m.bodyfile_id, 0), m.file_id) "
+            "WHERE ce.callee_rowid = ? AND ce.confidence != 'fuzzy'",
+            (rowid,),
+        ).fetchall()
+        return [(int(r), str(n), int(ln), str(f)) for r, n, ln, f in rows if self.is_test(str(f))]
+
+    ## @brief The tests a test-code caller stands for: itself if a test, else its own test callers.
+    #  @version 1.0
+    #  @utility
+    #  @return TestRefs.
+    def _as_tests(
+        self, conn: sqlite3.Connection, caller: tuple[int, str, int, str]
+    ) -> set[TestRef]:
+        test = self._test_ref(caller)
+        if test is not None:
+            return {test}
+        return {t for c in self._test_callers(conn, caller[0]) if (t := self._test_ref(c))}
+
+    ## @brief A caller as a test: a Catch2 case by title, or a function named as a test.
+    #  @version 1.0
+    #  @utility
+    #  @return TestRef, or None for a helper.
+    def _test_ref(self, caller: tuple[int, str, int, str]) -> TestRef | None:
+        _rowid, name, line, file = caller
+        if name in CASE_MACROS:
+            case = self._case(file, line)
+            return TestRef(name=case.title if case else name, file=file)
+        return TestRef(name=name, file=file) if name.lower().startswith("test") else None
+
+    ## @brief The Catch2 case opening at a line of a test file.
+    #  @version 1.0
+    #  @utility
+    #  @return The case, or None when the file cannot be read.
+    def _case(self, file: str, line: int) -> Any:
+        from ..catch2 import read_case
+
+        if self.repo_root is None:
+            return None
+        try:
+            lines = (
+                (self.repo_root / file).read_text(encoding="utf-8", errors="replace").splitlines()
+            )
+        except OSError:
+            return None
+        ## DOXYGEN'S LINE FOR A CASE MACRO CAN BE OFF BY ONE OR TWO (measured on entropic: the
+        ## blank or comment line above it, or the second line of a multi-line macro), so the
+        ## nearest case opening within `_CASE_SLACK` lines is taken; none there, no title.
+        near = [c for c in cases_in(lines) if abs(c.line - line) <= _CASE_SLACK]
+        return read_case(lines, line) or min(near, key=lambda c: abs(c.line - line), default=None)
+
 
 ## @brief A changed file's path as the index names it.
 #  @version 1.0
@@ -219,23 +303,73 @@ def _relative(file_path: str) -> str:
 
 ## @brief Walk callers breadth-first to the nearest `@req` functions.
 #  v1.1: starts from the matched rows (2.2, clew#76: by identity, either of a row's two files)
-#  @version 1.1
+#  v1.2: also from every method a row overrides, and across shared-key edges (2.3, clew#76)
+#  @version 1.2
 #  @utility
 #  @return [(req_id, chain)], the first (shortest) chain per requirement.
 def _walk(conn: sqlite3.Connection, start: list[int]) -> list[tuple[str, list[str]]]:
+    """AN OVERRIDE INHERITS ITS BASE'S CALLERS (clew#76 item 1): production code calls the base
+    method, so the walk also starts at each method a changed row reimplements (and theirs), with
+    the base named in the chain as `Scope::name`, so a dispatch link reads differently from a
+    direct call. A base that itself carries `@req` is reached at once.
+
+    @brief Breadth-first caller walk.
+    @return Pairs.
+    """
     tagged: dict[int, list[str]] = {}
     for rowid, req_id in conn.execute("SELECT memberdef_rowid, req_id FROM req_edges"):
         tagged.setdefault(int(rowid), []).append(str(req_id))
-    frontier: list[tuple[int, list[str]]] = [(rowid, []) for rowid in start]
+    frontier = _with_bases(conn, start)
     seen = {rowid for rowid, _ in frontier}
     found: dict[str, list[str]] = {}
+    for rowid, chain in frontier:
+        for req_id in tagged.get(rowid, []) if chain else []:
+            found.setdefault(req_id, chain)
+    shared = _has_table(conn, "shared_key_edges")
     for _ in range(VIA_DEPTH):
-        frontier = _step(conn, frontier, seen, tagged, found)
+        frontier = _step(conn, frontier, seen, tagged, found, shared)
     return sorted(found.items())
 
 
-## @brief One level of the walk: each frontier function's callers.
+## @brief The start rows, plus every method they override, transitively.
 #  @version 1.0
+#  @utility
+#  @return [(rowid, chain)]: [] for a start row, [`Scope::name`] for a base method.
+def _with_bases(conn: sqlite3.Connection, start: list[int]) -> list[tuple[int, list[str]]]:
+    frontier: list[tuple[int, list[str]]] = [(rowid, []) for rowid in start]
+    if not _has_table(conn, "reimplements"):
+        return frontier
+    seen, todo = set(start), list(start)
+    while todo:
+        rowid = todo.pop()
+        for base, name, scope in conn.execute(
+            "SELECT r.reimplemented_rowid, m.name, COALESCE(m.scope, '') FROM reimplements r "
+            "JOIN memberdef m ON m.rowid = r.reimplemented_rowid WHERE r.memberdef_rowid = ?",
+            (rowid,),
+        ).fetchall():
+            if base not in seen:
+                seen.add(base)
+                todo.append(base)
+                frontier.append((int(base), [f"{scope}::{name}" if scope else str(name)]))
+    return frontier
+
+
+## @brief Whether a table exists in the index.
+#  @version 1.0
+#  @utility
+#  @return Bool.
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+        ).fetchone()
+        is not None
+    )
+
+
+## @brief One level of the walk: each frontier function's callers.
+#  v1.1: a shared-key writer is a caller of its reader, above low confidence (2.3, clew#76)
+#  @version 1.1
 #  @utility
 #  @return The next frontier (callers that carry no `@req`).
 def _step(
@@ -244,15 +378,11 @@ def _step(
     seen: set[int],
     tagged: dict[int, list[str]],
     found: dict[str, list[str]],
+    shared: bool = False,
 ) -> list[tuple[int, list[str]]]:
     nxt: list[tuple[int, list[str]]] = []
     for rowid, chain in frontier:
-        for caller, caller_name in conn.execute(
-            "SELECT DISTINCT ce.caller_rowid, m.name FROM call_edges ce "
-            "JOIN memberdef m ON m.rowid = ce.caller_rowid "
-            "WHERE ce.callee_rowid = ? AND ce.confidence != 'fuzzy' ORDER BY m.name",
-            (rowid,),
-        ):
+        for caller, caller_name in _callers(conn, rowid, shared):
             if caller in seen:
                 continue
             seen.add(caller)
@@ -262,6 +392,25 @@ def _step(
             if caller not in tagged:
                 nxt.append((caller, path))
     return nxt
+
+
+## @brief A row's callers: non-fuzzy call edges, and shared-key writers when the table exists.
+#  @version 1.0
+#  @utility
+#  @return [(caller rowid, caller name)], by name.
+def _callers(conn: sqlite3.Connection, rowid: int, shared: bool) -> list[tuple[int, str]]:
+    sql = (
+        "SELECT ce.caller_rowid, m.name FROM call_edges ce JOIN memberdef m "
+        "ON m.rowid = ce.caller_rowid WHERE ce.callee_rowid = ? AND ce.confidence != 'fuzzy'"
+    )
+    params: tuple[int, ...] = (rowid,)
+    if shared:
+        sql += (
+            " UNION SELECT sk.writer_rowid, m.name FROM shared_key_edges sk JOIN memberdef m "
+            "ON m.rowid = sk.writer_rowid WHERE sk.reader_rowid = ? AND sk.confidence != 'low'"
+        )
+        params = (rowid, rowid)
+    return [(int(r), str(n)) for r, n in conn.execute(f"SELECT * FROM ({sql}) ORDER BY 2", params)]
 
 
 ## @brief The index rows for a changed function.

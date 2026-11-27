@@ -449,3 +449,24 @@ def test_ci_matrix_covers_every_advertised_version() -> None:
     assert unsubstantiated == [], (
         f"advertised in pyproject classifiers but absent from the ci.yml matrix: {unsubstantiated}"
     )
+
+
+def test_no_module_carries_an_invalid_escape_sequence() -> None:
+    """FOUND in the 2.2.0 CI log: `clew/wiki/flowpage.py:73: DeprecationWarning: invalid escape
+    sequence '\\s'`, a JavaScript regex inside a plain Python string. 3.12 warns and a later
+    release makes it a SyntaxError, so the package would stop importing on a newer interpreter
+    than the one that caught it. Every module compiles with the warning raised as an error.
+
+    @brief No invalid escape sequences anywhere in the package.
+    """
+    import warnings
+
+    bad = []
+    for path in sorted(Path(__file__).resolve().parents[1].joinpath("clew").rglob("*.py")):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            try:
+                compile(path.read_text(encoding="utf-8"), str(path), "exec")
+            except SyntaxError as exc:
+                bad.append(f"{path.name}:{exc.lineno}: {exc.msg}")
+    assert not bad, bad

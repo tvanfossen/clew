@@ -258,3 +258,173 @@ def test_a_class_template_s_scope_matches_without_its_arguments() -> None:
     assert _same_scope("entropic::SessionResidency< Tok >", "SessionResidency")
     assert _same_scope("Map< K, Box< V > >", "Map")
     assert not _same_scope("Other", "ServerManager")
+
+
+VIRTUAL_HEADER = """/// @brief A base.
+class Base {
+public:
+    /// @brief Run it.
+    /// @version 1.0
+    /// @utility
+    virtual int run(int x);
+};
+
+/// @brief A derived.
+class Derived : public Base {
+public:
+    /// @brief Run it differently.
+    /// @version 1.0
+    /// @utility
+    int run(int x) override;
+};
+"""
+
+VIRTUAL_SRC = """#include "shapes.h"
+
+/// @brief Base run.
+/// @version 1.0
+/// @utility
+int Base::run(int x) { return x; }
+
+/// @brief Derived run.
+/// @version 1.0
+/// @utility
+int Derived::run(int x) { return x + 1; }
+
+/// @brief Entry.
+/// @version 1.0
+/// @req REQ-A-001
+int entry(Base& b) { return b.run(1); }
+"""
+
+
+def test_an_override_inherits_the_callers_of_the_method_it_overrides(tmp_path: Path) -> None:
+    """clew#76 item 1 (entropic): production code calls the BASE, so an override's only recorded
+    caller was a test, and the change read "no @req caller". The walk now also starts from the
+    methods it reimplements; the chain names the base (`Base::run`), so a dispatch link reads
+    differently from a direct call.
+
+    @brief Derived::run reaches REQ-A-001 through Base::run's caller.
+    """
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "shapes.h").write_text(VIRTUAL_HEADER)
+    (repo / "src" / "shapes.cpp").write_text(VIRTUAL_SRC)
+    reach = Reach(_db(tmp_path, repo))
+    changed = ChangedFunction(
+        name="run", file_path="src/shapes.cpp", qualified="Derived::run(int x)"
+    )
+    assert reach.via(changed) == [("REQ-A-001", ["Base::run", "entry"])]
+
+
+def test_a_shared_key_writer_is_a_caller_of_its_reader(tmp_path: Path) -> None:
+    """clew#76 item 2: a reader reached only through a shared key (`DataModel_Set_X` /
+    `DataModel_Get_X`) walks to the writer, at medium or high confidence; a low one is not
+    followed.
+
+    @brief Shared-key edges join the caller walk.
+    """
+    import sqlite3
+
+    from clew.guard.reach import _walk
+
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        "CREATE TABLE memberdef (rowid INTEGER PRIMARY KEY, name TEXT, scope TEXT);"
+        "CREATE TABLE call_edges (caller_rowid INT, callee_rowid INT, confidence TEXT);"
+        "CREATE TABLE req_edges (memberdef_rowid INT, req_id TEXT);"
+        "CREATE TABLE reimplements (memberdef_rowid INT, reimplemented_rowid INT);"
+        "CREATE TABLE shared_key_edges (writer_rowid INT, reader_rowid INT, confidence TEXT);"
+        "INSERT INTO memberdef VALUES (1, 'reader', ''), (2, 'writer', ''), (3, 'weak', '');"
+        "INSERT INTO req_edges VALUES (2, 'REQ-A-001'), (3, 'REQ-A-002');"
+        "INSERT INTO shared_key_edges VALUES (2, 1, 'medium'), (3, 1, 'low');"
+    )
+    assert _walk(conn, [1]) == [("REQ-A-001", ["writer"])]
+
+
+PY_UTIL = '''"""@brief Util."""
+
+
+## @brief Clamp.
+## @utility
+def clamp(x):
+    """@brief Clamp."""
+    return max(0, x)
+'''
+
+PY_UTIL_TEST = '''"""@brief Tests."""
+from src.util import clamp
+
+
+## @brief Clamps.
+def test_clamp():
+    """@brief Clamps."""
+    assert clamp(-1) == 0
+'''
+
+
+def test_a_function_only_a_test_calls_is_direct_tested_not_unmapped(tmp_path: Path) -> None:
+    """clew#76 item 3: `ThroughputTracker::reset` is called only by its unit test. A test that
+    directly calls a changed function covers it, with or without a requirement tag: listed as
+    `direct_tests`, and the function is no longer reported unmapped.
+
+    @brief direct_tests and the direct_tested list.
+    """
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "src" / "__init__.py").write_text("")
+    (repo / "src" / "util.py").write_text(PY_UTIL)
+    (repo / "tests" / "test_util.py").write_text(PY_UTIL_TEST)
+    reach = Reach(_db(tmp_path, repo))
+    _entries, extras = build_report(
+        [ChangedFunction(name="clamp", file_path="src/util.py")], {}, reach=reach
+    )
+    assert extras.unmapped == []
+    assert extras.direct_tested == [
+        {
+            "name": "clamp",
+            "file": "src/util.py",
+            "direct_tests": [{"name": "test_clamp", "file": "tests/test_util.py"}],
+        }
+    ]
+    doc = json.loads(format_json(_entries, extras))
+    assert doc["direct_tested"] == extras.direct_tested
+
+
+CPP_CLAMP = """/// @brief Clamp.
+/// @version 1.0
+/// @utility
+int clamp(int x) { return x < 0 ? 0 : x; }
+"""
+
+CPP_CLAMP_TESTS = """#include <catch2/catch_test_macros.hpp>
+int clamp(int x);
+
+/// @brief A rig the cases share.
+static int rig(int x) { return clamp(x); }
+
+TEST_CASE("clamps negatives", "[util]") { REQUIRE(clamp(-1) == 0); }
+
+SCENARIO("through the rig", "[util]") { REQUIRE(rig(-2) == 0); }
+"""
+
+
+def test_direct_tests_name_catch2_cases_by_title_and_see_past_a_helper(tmp_path: Path) -> None:
+    """FOUND MEASURING clew#76 item 3 on entropic: direct callers read `SCENARIO`/`TEST_CASE`,
+    the macro rather than the case, and a test helper (`wire` in a rig header) was listed as if
+    it were a test. A Catch2 case is named by its title; a helper in test code is not a test,
+    and the cases calling it (one hop) are listed instead.
+
+    @brief Case titles, and the tests behind a helper.
+    """
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "src" / "util.cpp").write_text(CPP_CLAMP)
+    (repo / "tests" / "util_test.cpp").write_text(CPP_CLAMP_TESTS)
+    reach = Reach(_db(tmp_path, repo), repo_root=repo)
+    names = [
+        t.name for t in reach.direct_tests(ChangedFunction(name="clamp", file_path="src/util.cpp"))
+    ]
+    assert names == ["clamps negatives", "through the rig"], names

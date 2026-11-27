@@ -11,7 +11,7 @@ import csv
 import json
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,8 @@ logger = logging.getLogger(__name__)
 ## @brief Tracks a changed function with its requirement tags and version info.
 #  v1.1: `via`, the callers through which an untagged change reaches this entry (2.1, clew#74)
 #  v1.2: `qualified`, the parser's identity, for matching the index row (2.2, clew#76)
-#  @version 1.2
+#  v1.3: `direct_tests`, the tests that call it (2.3, clew#76)
+#  @version 1.3
 #  @utility
 @dataclass
 class ChangedFunction:
@@ -50,6 +51,8 @@ class ChangedFunction:
     via: list[str] | None = None
     ## The parser's identity, `Class::name(params)`, for matching the index row (2.2, clew#76).
     qualified: str | None = None
+    ## Tests that call it directly (2.3, clew#76); None when the reach step did not run.
+    direct_tests: list[dict[str, str]] | None = None
 
 
 ## @brief Groups changed functions by requirement for the impact report.
@@ -75,6 +78,8 @@ class ImpactEntry:
 class ImpactExtras:
     unmapped: list[dict[str, str]] = field(default_factory=list)
     unmapped_files: list[str] = field(default_factory=list)
+    ## 2.3 (clew#76): changes no requirement reaches but a test calls directly.
+    direct_tested: list[dict[str, Any]] = field(default_factory=list)
 
 
 ## @brief Collect all changed lines for a file from branch diff and/or staged changes.
@@ -567,7 +572,8 @@ def build_impact_report(
 #  @details 2.1 (clew#74 items 2-4). Without `reach`: the 2.0.0 entries and no extras. With it,
 #  a change with no `@req` is walked to the requirements its callers carry (`via`), each entry
 #  lists its covering tests, and whatever reaches nothing is reported, never dropped.
-#  @version 1.0
+#  v1.1: direct_tests per changed function (2.3, clew#76)
+#  @version 1.1
 #  @req REQ-DDB-GUARD-010
 #  @return (entries, extras or None when the reach step did not run)
 def build_report(
@@ -581,6 +587,8 @@ def build_report(
     extras = ImpactExtras(unmapped_files=list(unmapped_files or [])) if reach else None
     req_funcs: dict[str, list[ChangedFunction]] = {}
     for cf in changed_functions:
+        if reach is not None:
+            cf.direct_tests = [{"name": t.name, "file": t.file} for t in reach.direct_tests(cf)]
         for req in cf.reqs:
             req_funcs.setdefault(req, []).append(cf)
         if not cf.reqs and reach is not None:
@@ -601,7 +609,8 @@ def build_report(
 
 ## @brief File an untagged change under the requirements its callers reach, else as unmapped.
 #  v1.1: a declaration takes its definition's requirements (clew#76)
-#  @version 1.1
+#  v1.2: direct_tested instead of unmapped; copies carry the function's fields (2.3, clew#76)
+#  @version 1.2
 #  @utility
 def _place_untagged(
     cf: ChangedFunction, reach: Any, req_funcs: dict[str, list[ChangedFunction]], extras: Any
@@ -616,18 +625,21 @@ def _place_untagged(
     own = reach.own_reqs(cf)
     if own:
         for req_id in own:
-            req_funcs.setdefault(req_id, []).append(
-                ChangedFunction(cf.name, cf.file_path, [req_id], cf.old_version, cf.new_version)
-            )
+            req_funcs.setdefault(req_id, []).append(replace(cf, reqs=[req_id], via=None))
         return
     reached = reach.via(cf)
     for req_id, chain in reached:
-        req_funcs.setdefault(req_id, []).append(
-            ChangedFunction(cf.name, cf.file_path, [], cf.old_version, cf.new_version, chain)
+        req_funcs.setdefault(req_id, []).append(replace(cf, reqs=[], via=chain))
+    if reached:
+        return
+    ## A TEST THAT CALLS IT COVERS IT (2.3, clew#76 item 3): listed, not reported unmapped.
+    if cf.direct_tests:
+        extras.direct_tested.append(
+            {"name": cf.name, "file": cf.file_path, "direct_tests": cf.direct_tests}
         )
-    if not reached:
-        reason = NO_INDEX if reach.db is None else NO_CALLER
-        extras.unmapped.append({"name": cf.name, "file": cf.file_path, "reason": reason})
+        return
+    reason = NO_INDEX if reach.db is None else NO_CALLER
+    extras.unmapped.append({"name": cf.name, "file": cf.file_path, "reason": reason})
 
 
 ## @brief The owners of a requirement's changed files, first-seen order, each once.
@@ -708,7 +720,8 @@ def _markdown_row(entry: ImpactEntry, owned: bool, tested: bool) -> str:
 
 
 ## @brief The unmapped sections: changes and files that reach no requirement.
-#  @version 1.0
+#  v1.1: the direct_tested section (2.3, clew#76)
+#  @version 1.1
 #  @utility
 #  @return Markdown, "" when the reach step did not run or found nothing.
 def _unmapped_markdown(extras: ImpactExtras | None) -> str:
@@ -721,6 +734,13 @@ def _unmapped_markdown(extras: ImpactExtras | None) -> str:
             f"- `{_cell(u['name'])}` ({_cell(u['file'])}): {_cell(u['reason'])}"
             for u in extras.unmapped
         ]
+    if extras.direct_tested:
+        lines += ["", "### Changes no requirement reaches, called directly by tests", ""]
+        lines += [
+            f"- `{_cell(d['name'])}` ({_cell(d['file'])}): "
+            + ", ".join(f"`{_cell(t['name'])}`" for t in d["direct_tests"])
+            for d in extras.direct_tested
+        ]
     if extras.unmapped_files:
         lines += ["", "### Changed files with no changed function", ""]
         lines += [f"- {_cell(f)}" for f in extras.unmapped_files]
@@ -731,9 +751,9 @@ def _unmapped_markdown(extras: ImpactExtras | None) -> str:
 ## docs/wire-keys.json covers. A removed or renamed key moves the version; an added one is additive.
 IMPACT_SCHEMA_VERSION = 1
 IMPACT_ENTRY_KEYS = ("functions", "req_id", "req_name", "reviewers", "tests")
-IMPACT_FUNCTION_KEYS = ("file", "name", "version", "via")
+IMPACT_FUNCTION_KEYS = ("direct_tests", "file", "name", "version", "via")
 ## 2.1 (clew#74): the report's own keys; `unmapped` and `unmapped_files` only after a reach step.
-IMPACT_REPORT_KEYS = ("entries", "schema_version", "unmapped", "unmapped_files")
+IMPACT_REPORT_KEYS = ("direct_tested", "entries", "schema_version", "unmapped", "unmapped_files")
 
 
 ## @brief Render impact entries as a versioned JSON object.
@@ -741,7 +761,8 @@ IMPACT_REPORT_KEYS = ("entries", "schema_version", "unmapped", "unmapped_files")
 #  v2.0 (2.0.0, PS3): `{"schema_version": 1, "entries": [...]}` — the bare array had no version.
 #  v2.1 (2.1, clew#74): `tests`, `via`, `unmapped`, `unmapped_files`, each only when computed;
 #  additive, so schema_version stays 1.
-#  @version 2.1
+#  v2.2: direct_tests and direct_tested, additive (2.3, clew#76)
+#  @version 2.2
 #  @req REQ-DDB-GUARD-010
 #  @return JSON-formatted impact report string
 def format_json(entries: list[ImpactEntry], extras: ImpactExtras | None = None) -> str:
@@ -755,6 +776,7 @@ def format_json(entries: list[ImpactEntry], extras: ImpactExtras | None = None) 
                     "file": f.file_path,
                     "version": f.new_version,
                     **({"via": f.via} if f.via is not None else {}),
+                    **({"direct_tests": f.direct_tests} if f.direct_tests is not None else {}),
                 }
                 for f in entry.functions
             ],
@@ -769,7 +791,11 @@ def format_json(entries: list[ImpactEntry], extras: ImpactExtras | None = None) 
     ]
     data: dict[str, Any] = {"schema_version": IMPACT_SCHEMA_VERSION, "entries": rows}
     if extras is not None:
-        data.update(unmapped=extras.unmapped, unmapped_files=extras.unmapped_files)
+        data.update(
+            unmapped=extras.unmapped,
+            unmapped_files=extras.unmapped_files,
+            direct_tested=extras.direct_tested,
+        )
     return json.dumps(data, indent=2) + "\n"
 
 

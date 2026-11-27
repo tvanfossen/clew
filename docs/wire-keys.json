@@ -609,12 +609,14 @@
    "tests"
   ],
   "function_keys": [
+   "direct_tests",
    "file",
    "name",
    "version",
    "via"
   ],
   "report_keys": [
+   "direct_tested",
    "entries",
    "schema_version",
    "unmapped",

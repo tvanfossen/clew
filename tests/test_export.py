@@ -235,5 +235,13 @@ def test_the_impact_report_shape_is_in_the_manifest() -> None:
     ## SPEC CHANGED (2.1, clew#74, owner 2026-11-25): `tests` on an entry, `via` on a function,
     ## and the report's own `unmapped` / `unmapped_files` — additive, so schema_version stays 1.
     assert impact["entry_keys"] == ["functions", "req_id", "req_name", "reviewers", "tests"]
-    assert impact["function_keys"] == ["file", "name", "version", "via"]
-    assert impact["report_keys"] == ["entries", "schema_version", "unmapped", "unmapped_files"]
+    ## SPEC CHANGED (2.3, clew#76 item 3, owner 2026-11-27 "finish building the complete thing"):
+    ## `direct_tests` on a function and the report's `direct_tested`, additive again.
+    assert impact["function_keys"] == ["direct_tests", "file", "name", "version", "via"]
+    assert impact["report_keys"] == [
+        "direct_tested",
+        "entries",
+        "schema_version",
+        "unmapped",
+        "unmapped_files",
+    ]
