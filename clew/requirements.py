@@ -849,6 +849,107 @@ def _create_req_test_edges_table(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+## @brief Add the `@req` tags the gate's parser reads on a Python function that doxygen's row lacks.
+## @param db_path The index.
+## @param repo_root The repository.
+## @param req_id_pattern The declared requirement-id pattern, or None for the permissive one.
+## @return How many req_edges rows were added.
+## @version 1
+## @req REQ-DDB-SCHEMA-006
+def recover_python_req_edges(
+    db_path: Path, repo_root: Path, req_id_pattern: re.Pattern[str] | None = None
+) -> int:
+    """FOUND REPRODUCING CI (2.2.0): doxygen 1.9.8's Python scanner, misreading one construct (an
+    apostrophe in a `##` comment inside a body), drops every LATER doc block in that file, and the
+    functions keep their rows with no description. On clew's own index that left 9 test links in
+    all. The gate's own parser (`clew.guard.config.parse_source_file`) reads `##` blocks and
+    docstrings itself, so every Python function's tags are read from the source too and the ones
+    doxygen lost are ADDED. Nothing is removed; an id must match the pattern, as doxygen's do.
+
+    A row is matched by name and def line (within 2), else by a name unique in its file.
+
+    @brief Recover Python requirement tags doxygen lost.
+    @return Rows added.
+    """
+    import copy
+
+    from .guard.config import CONFIG_DEFAULTS, ConfigError, load_config
+
+    pattern = req_id_pattern or _PERMISSIVE_REQ_ID_RE
+    ## THE INDEX NEVER FAILS ON THE GATE'S CONFIGURATION: `load_config` refuses a repository with
+    ## doxygen-guard leftovers (PG4), which is the gate's business, so the built-in defaults read
+    ## the tags instead (found by tests/integration/test_indexcache_integration.py).
+    try:
+        config = load_config(repo_root / ".clew.yaml")
+    except (ConfigError, OSError, ValueError):
+        config = copy.deepcopy(CONFIG_DEFAULTS)
+    conn = sqlite3.connect(str(db_path))
+    if not _table_exists(conn, "req_edges"):
+        _create_req_edges_table(conn)
+    rows = conn.execute(
+        "SELECT m.rowid, m.name, COALESCE(m.line, 0), p.name FROM memberdef m "
+        "JOIN path p ON p.rowid = COALESCE(NULLIF(m.bodyfile_id, 0), m.file_id) "
+        "WHERE m.kind = 'function' AND p.name LIKE '%.py'"
+    ).fetchall()
+    by_file: dict[str, list[tuple[int, str, int]]] = {}
+    for rowid, name, line, path in rows:
+        by_file.setdefault(str(path), []).append((int(rowid), str(name), int(line)))
+    added = 0
+    for path, members in by_file.items():
+        for rowid, req_id in _python_tags(repo_root / path, config, members, pattern):
+            added += conn.execute(
+                "INSERT OR IGNORE INTO req_edges (req_id, memberdef_rowid) VALUES (?, ?)",
+                (req_id, rowid),
+            ).rowcount
+    conn.commit()
+    conn.close()
+    logger.info("req_edges: recovered %d Python @req tag edge(s) doxygen did not record", added)
+    return added
+
+
+## @brief The (memberdef rowid, req id) pairs one Python file's doc blocks declare.
+## @param path The file.
+## @param config The guard configuration.
+## @param members The file's function rows, (rowid, name, line).
+## @param pattern The requirement-id pattern.
+## @return Pairs; empty when the file cannot be parsed.
+## @version 1
+## @utility
+def _python_tags(
+    path: Path, config: dict, members: list[tuple[int, str, int]], pattern: re.Pattern[str]
+) -> list[tuple[int, str]]:
+    """@brief Parse one file's functions and match them to index rows. @return Pairs."""
+    from .guard.config import parse_source_file
+
+    try:
+        functions = parse_source_file(str(path), config) or []
+    except (OSError, ValueError, UnicodeDecodeError):
+        return []
+    pairs: list[tuple[int, str]] = []
+    for func in functions:
+        tags = [t.strip() for t in (func.doxygen.tags.get("req", []) if func.doxygen else [])]
+        rowid = _member_row(members, func.name, func.def_line + 1)
+        if rowid is not None:
+            pairs += [(rowid, t) for t in tags if pattern.fullmatch(t)]
+    return pairs
+
+
+## @brief The index row for a parsed function: by name and line, else a name unique in the file.
+## @param members The file's function rows, (rowid, name, line).
+## @param name The function's name.
+## @param line Its 1-based def line.
+## @return The rowid, or None.
+## @version 1
+## @utility
+def _member_row(members: list[tuple[int, str, int]], name: str, line: int) -> int | None:
+    """@brief Match a parsed function to its row. @return Rowid or None."""
+    named = [(r, ln) for r, n, ln in members if n == name]
+    near = [r for r, ln in named if abs(ln - line) <= 2]
+    if near:
+        return near[0]
+    return named[0][0] if len(named) == 1 else None
+
+
 ## @brief Create (or reset) the `failure_modes` table.
 ## @param conn Open connection.
 ## @return None.

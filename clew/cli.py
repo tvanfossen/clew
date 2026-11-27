@@ -176,6 +176,7 @@ from .requirements import (
     import_req_edges,
     warn_redefined_tags,
     import_req_test_edges,
+    recover_python_req_edges,
     import_test_failure_modes,
     ingest_requirements_yaml,
     load_guard_config,
@@ -1999,7 +2000,8 @@ def _doxygen_meta(args) -> dict[str, str]:
 ## v75: Catch2 cases as covering tests (clew#74, 2.1)
 ## v76: declared failure modes (2.2, test flowchart F1)
 ## v77: callback edges get the test patterns (2.3, clew#76)
-## @version 77
+## v78: recovers Python tags doxygen lost (2.3)
+## @version 78
 ## @req REQ-DDB-PIPE-001
 ## @req REQ-DDB-MCP-004
 ## @req REQ-DDB-CONFIG-007
@@ -2431,6 +2433,8 @@ def _build_stages(
     ingest_requirements_yaml(output, requirements_yaml, guard_cfg)
     timer.mark("requirements")
     import_req_edges(output, req_id_pattern)
+    ## 2.3: doxygen 1.9.8 can drop a Python file's later doc blocks; the gate's parser reads them.
+    recover_python_req_edges(output, repo_root, req_id_pattern)
     ## #72 bug 2 (2.1): an alias that rewrites @req before clew reads it is named, never silent.
     warn_redefined_tags(doxyfile)
     timer.mark("req_edges")

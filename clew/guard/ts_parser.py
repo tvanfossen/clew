@@ -351,7 +351,8 @@ def _collect_c_comment(
 ## @brief Find the doxygen comment block preceding a function node.
 #  @details A JSDoc block sits above the outermost statement: `export ...`, or the
 #  `const` declaration around a bound arrow function. Its summary stands in for brief.
-#  @version 1.9
+#  v1.10: a Python block between a function's decorators and its `def` (2.3)
+#  @version 1.10
 #  @req REQ-DDB-GUARD-020
 def _find_preceding_doxygen(
     func_node: Node,
@@ -376,7 +377,12 @@ def _find_preceding_doxygen(
     if is_rust:
         comment_lines = _collect_rust_doc(_skip_rust_attributes(prev))
     elif is_python:
-        comment_lines = _collect_python_comments(prev, spec)
+        ## BETWEEN THE DECORATORS AND THE `def` FIRST (2.3): `@pytest.mark.anyio` then `## @req`
+        ## then `def` is a block doxygen reads and this parser did not, so 122 functions of
+        ## tests/test_mcp_server.py read as untagged. The nearer block wins; else the one above.
+        inner = _collect_python_comments(_preceding_node(func_node), spec)
+        comment_lines = inner if target is not func_node and inner else None
+        comment_lines = comment_lines or _collect_python_comments(prev, spec)
     else:
         comment_lines = _collect_c_comment(prev, spec)
     if not comment_lines:
