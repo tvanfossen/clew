@@ -145,6 +145,7 @@ from ._sdk import Context, MCPServer, ToolError, lowlevel
 from .channel import CHANNEL
 from .descriptions import load_descriptions
 from .freshness import code_identity, notices, refused, stale_code_refusal
+from .priority import run_low_priority
 from .routing import RepoIndexes, repo_indexes, unbuilt_refusal
 from .state import (
     PROJECT_DIR_ENV,
@@ -792,7 +793,18 @@ _QUERY_LOCK_WAIT_SECONDS = 1
 
 ## How long the loop lets a burst of file events settle before refreshing: an editor's save is
 ## often several writes (temp file, rename, metadata), and one refresh should follow all of them.
-_WAKE_DEBOUNCE_SECONDS = 0.1
+## 2.3: 1 s, up from 0.1 s, so a commit (formatter, hooks, the commit itself) is ONE pass. The
+## wait is measured from the LAST event of the burst, not the first.
+_WAKE_DEBOUNCE_SECONDS = 1.0
+
+## THE SESSION IS IN USE (2.3, owner Q/A 2026-11-27): background work runs only within this many
+## seconds of the last tool call. Past it the watches stop and nothing is measured or built; the
+## next query measures its own staleness, as it always did. A language server knows a file is open
+## from `didOpen`; an MCP server has only the calls it is sent.
+IDLE_ENV = "CLEW_IDLE_SECONDS"
+DEFAULT_IDLE_SECONDS = 600.0
+## How often a quiet loop checks that its parent process is still the one that started it.
+_PARENT_CHECK_SECONDS = 60.0
 
 ## HOW LONG A QUERY WAITS FOR THE FIRST BUILD IT STARTED BEFORE REFUSING WITH "BUILDING". Sized so a
 ## small repository's first build finishes inside the call that asked for it — the call just
@@ -847,6 +859,41 @@ def refresh_interval(env: dict[str, str] | None = None) -> float:
             DEFAULT_REFRESH_INTERVAL_SECONDS,
         )
         return DEFAULT_REFRESH_INTERVAL_SECONDS
+
+
+## @brief The idle window in force for this process.
+## @param env Environment to read (defaults to `os.environ`; injected for testing).
+## @return Seconds after the last tool call during which background work runs.
+## @version 1
+## @req REQ-DDB-MCP-004
+def idle_window(env: dict[str, str] | None = None) -> float:
+    """A MALFORMED VALUE FALLS BACK TO THE DEFAULT AND SAYS SO, as `refresh_interval` does.
+
+    @brief Read the idle window.
+    @return The window in seconds.
+    """
+    raw = (env if env is not None else os.environ).get(IDLE_ENV)
+    if raw is None or not raw.strip():
+        return DEFAULT_IDLE_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        logger.warning(
+            "%s=%r is not a number of seconds — using the default %.0f s",
+            IDLE_ENV,
+            raw,
+            DEFAULT_IDLE_SECONDS,
+        )
+        return DEFAULT_IDLE_SECONDS
+
+
+## @brief The parent process id, as the operating system reports it now.
+## @return The pid.
+## @version 1
+## @utility
+def _parent_pid() -> int:
+    """@brief os.getppid, patchable in tests. @return Pid."""
+    return os.getppid()
 
 
 ## @brief One automatic first build of an index nobody had built, running off the event loop.
@@ -1246,7 +1293,8 @@ class DocsDbServer:
     ## @param registry Target registry (defaults to the per-user one).
     ## v10 (1.3.6): holds the file watcher and the loop's wake event.
     ## v11: holds the wiki hub while it runs (round 3, P4c-2a).
-    ## @version 11
+    ## v12: the quiet-refresh state: last call, idle window, pending full builds, parent (2.3)
+    ## @version 12
     ## @utility
     def __init__(self, registry: TargetRegistry | None = None) -> None:
         self.registry = registry if registry is not None else TargetRegistry()
@@ -1274,6 +1322,18 @@ class DocsDbServer:
         ## measures staleness anyway.
         self._wake: anyio.Event | None = None
         self._wake_token: Any = None
+        ## 2.3, THE QUIET REFRESH (owner Q/A 2026-11-27). The time of the last tool call (None
+        ## before the first), which decides whether background work runs at all; the indexes a
+        ## QUERY fast-refreshed, each owed ONE full build in the background and then dropped; and
+        ## whether a file event (not just a call) woke the loop.
+        self._last_call: float | None = None
+        self._idle = idle_window()
+        self._pending_full: dict[str, Target] = {}
+        self._file_event = False
+        ## The parent this server was started by; a different one means the client is gone.
+        self._parent = _parent_pid()
+        ## Set by `serve`: ends the transport when the parent is gone.
+        self.on_orphaned: Any = None
         from .watcher import RepoWatcher
 
         self._watcher = RepoWatcher(self._on_file_change)
@@ -1351,7 +1411,8 @@ class DocsDbServer:
     ## @param sub_index The caller's sub_index argument, or None.
     ## @return None.
     ## v7 (1.3.6): waits at most `_QUERY_LOCK_WAIT_SECONDS` behind another refresh.
-    ## @version 7
+    ## v8: notes the call; owes a fast-refreshed target its one full build (2.3)
+    ## @version 8
     ## @req REQ-DDB-MCP-004
     async def _auto_refresh(self, target: str | None, sub_index: str | None = None) -> None:
         """WHY A QUERY BUILDS AT ALL. Reporting staleness and leaving the fix to the caller
@@ -1385,6 +1446,7 @@ class DocsDbServer:
         @return None.
         @version 6
         """
+        self._note_call()
         try:
             resolved = self.resolve_target(target, sub_index) if target else self._current_active()
         except Exception:
@@ -1397,6 +1459,9 @@ class DocsDbServer:
         if self._data_stale(resolved):
             self._touched[resolved.slug] = resolved
             await self._refresh_stale(resolved, wait=_QUERY_LOCK_WAIT_SECONDS)
+            ## 2.3: a fast refresh leaves its full build pending; that ONE build is owed in the
+            ## background, for a target the session does not otherwise keep current.
+            self._pending_full[resolved.slug] = resolved
         elif not Path(resolved.db_path).is_file():
             await self._await_first_build(resolved)
 
@@ -1405,15 +1470,21 @@ class DocsDbServer:
     ## @param fast Try the fast in-place tier first (a query, or a data-stale tick); False runs
     ##        the full build a pending fast refresh is waiting for.
     ## @param wait Seconds to wait for the build lock; None for the background default.
+    ## @param background True for the background loop: the build runs at low priority.
     ## @return None.
     ## v2 (1.3.5): two-tier — a data-stale index tries `clew.fasttier` first, and a pending fast
     ## refresh (`derived` axis) gets its full build on the next background tick.
     ## v3 (1.3.6): the lock wait is a parameter, so a query waits one second, not 120.
-    ## @version 3
+    ## v4 (2.3): a background build runs at low CPU and disk priority (`priority.run_low_priority`)
+    ## @version 4
     ## @req REQ-DDB-MCP-004
     ## @req REQ-DDB-INDEX-006
     async def _refresh_stale(
-        self, resolved: Target, fast: bool = True, wait: float | None = None
+        self,
+        resolved: Target,
+        fast: bool = True,
+        wait: float | None = None,
+        background: bool = False,
     ) -> None:
         """SPLIT OUT OF `_auto_refresh` SO THE BACKGROUND LOOP TAKES THE SAME ROUTE a query does:
         the same bounded lock wait, the same re-check inside it, the same failure logging. Two
@@ -1455,11 +1526,11 @@ class DocsDbServer:
             return
         try:
             if self._data_stale(resolved):
-                if fast and await anyio.to_thread.run_sync(self._try_fast, resolved):
+                if fast and await self._off_loop(background, self._try_fast, resolved):
                     return
-                await self._full_refresh(resolved)
+                await self._full_refresh(resolved, background)
             elif not fast and self._derived_pending(resolved):
-                await self._full_refresh(resolved)
+                await self._full_refresh(resolved, background)
         finally:
             ## RELEASED IN A `finally` BECAUSE THE ACQUIRE IS NOW EXPLICIT. `async with` used to
             ## guarantee this; a bounded acquire cannot use the context manager, so the release
@@ -1467,12 +1538,32 @@ class DocsDbServer:
             ## removes, permanently and for every later query.
             self._build_lock(resolved.repo_path).release()
 
-    ## @brief Run the full build for one index, logging rather than raising on failure.
-    ## @param resolved The index.
-    ## @return None.
+    ## @brief Run blocking work off the event loop; at low priority for the background loop.
+    ## @param background True to lower the thread the work runs on.
+    ## @param fn The work.
+    ## @param args Its arguments.
+    ## @return What it returned.
     ## @version 1
     ## @utility
-    async def _full_refresh(self, resolved: Target) -> None:
+    async def _off_loop(self, background: bool, fn: Any, *args: Any) -> Any:
+        """A POOL THREAD IS NEVER LOWERED, so the background case runs on a fresh thread of its
+        own (`run_low_priority`); the pool thread only waits for it.
+
+        @brief to_thread, optionally at low priority.
+        @return The result.
+        """
+        if background:
+            return await anyio.to_thread.run_sync(run_low_priority, fn, *args)
+        return await anyio.to_thread.run_sync(fn, *args)
+
+    ## @brief Run the full build for one index, logging rather than raising on failure.
+    ## @param resolved The index.
+    ## @param background True for the background loop: low priority.
+    ## @return None.
+    ## v2 (2.3): runs at low priority when the background loop asked for it
+    ## @version 2
+    ## @utility
+    async def _full_refresh(self, resolved: Target, background: bool = False) -> None:
         """MOVED OUT OF `_refresh_stale` UNCHANGED (1.3.5), so the data-stale and the
         derived-pending branches run the one build path.
 
@@ -1491,8 +1582,8 @@ class DocsDbServer:
             ## `skip_if_fresh=True`: this path exists only to make a STALE index
             ## current, so if another process got there first there is nothing
             ## left to do. Positional, because `to_thread.run_sync` takes no kwargs.
-            outcome = await anyio.to_thread.run_sync(
-                self._run_build, resolved, None, SCOPE_FROM_GUARD, None, None, True
+            outcome = await self._off_loop(
+                background, self._run_build, resolved, None, SCOPE_FROM_GUARD, None, None, True
             )
             if isinstance(outcome, dict) and not outcome.get("ok", True):
                 logger.warning(
@@ -1688,79 +1779,208 @@ class DocsDbServer:
                 outcome.get("error") or outcome,
             )
 
-    ## @brief Bring every index this session has used current, once.
+    ## @brief Bring the session's own project current, and any query's pending full build, once.
     ## @return Slugs of the indexes refreshed.
     ## v2 (1.3.5): also runs the full build a pending fast refresh is waiting for.
-    ## @version 2
+    ## v3 (2.3, owner Q/A 2026-11-27): only the session's OWN project, only while the session is
+    ## in use, plus each query's one pending full build; every build at low priority
+    ## @version 3
     ## @req REQ-DDB-MCP-004
     async def refresh_touched(self) -> list[str]:
-        """THE WORK MOVES OFF THE QUERY. A query-time refresh is correct and stays, but it charges
-        the refresh to whichever call happens to come next — five to eight seconds on a thousand-
-        file C target — so an agent's first question after an edit is its slowest. Checking the
-        session's own indexes between queries means the next one usually finds nothing to do.
+        """THE WORK MOVES OFF THE QUERY, FOR THE PROJECT THE SESSION IS WORKING IN. A query-time
+        refresh is correct and stays, but it charges the refresh to whichever call happens to come
+        next, so checking between queries means the next one usually finds nothing to do.
 
-        MEASURED OFF THE LOOP. `_data_stale` stats every indexed file, and doing that on the event
-        loop for several indexes would stall the transport for exactly the time this exists to
-        save. Never raises: a background pass that failed must not end the loop that runs it.
+        2.3: NOT EVERY INDEX THE SESSION EVER USED. A session for one repository kept another
+        current for 16 days because it had answered one query about it, rebuilding it at 55% CPU
+        (owner's machine, 2026-11-27). The set is the default target while the session is in use;
+        any other target is refreshed when it is queried, and its fast refresh gets its one
+        pending full build here, then leaves the set.
 
-        @brief Refresh any stale index in this session's working set.
+        MEASURED OFF THE LOOP. `_data_stale` stats every indexed file. Never raises: a background
+        pass that failed must not end the loop that runs it.
+
+        @brief Refresh the background set once.
         @return The refreshed slugs.
-        @version 1
         """
         refreshed: list[str] = []
-        for target in list(self._touched.values()):
+        for target, owed in self._background_targets():
             try:
-                if not Path(target.db_path).is_file():
-                    continue
-                data = await anyio.to_thread.run_sync(self._data_stale, target)
-                ## A FAST REFRESH WAITING FOR ITS FULL BUILD (1.3.5) clears the `data` axis, so it
-                ## is checked separately and runs the full build, not another fast one.
-                derived = not data and await anyio.to_thread.run_sync(self._derived_pending, target)
-                if not (data or derived):
-                    continue
-                await self._refresh_stale(target, fast=not derived)
-                refreshed.append(target.slug)
+                if await self._refresh_one(target, owed):
+                    refreshed.append(target.slug)
             except Exception as exc:
                 logger.warning("background refresh of %s failed: %s", target.slug, exc)
         return refreshed
 
-    ## @brief Keep this session's indexes current until cancelled.
-    ## @param interval Seconds between checks when no file event arrives.
-    ## @return None; runs until its task group is cancelled.
+    ## @brief The background set: the own project while in use, and the pending full builds.
+    ## @return [(target, owed)]: owed is True for a query's one pending full build.
+    ## @version 1
+    ## @utility
+    def _background_targets(self) -> list[tuple[Target, bool]]:
+        """A PENDING ENTRY IS TAKEN, NOT READ: it is owed one build, whatever that build finds.
+
+        @brief Collect this pass's targets.
+        @return Pairs.
+        """
+        own = self._own_project()
+        owed = [
+            (t, True) for slug, t in self._pending_full.items() if own is None or slug != own.slug
+        ]
+        self._pending_full.clear()
+        return ([(own, False)] if own is not None else []) + owed
+
+    ## @brief Refresh one background target if it needs it.
+    ## @param target The target.
+    ## @param owed True for a pending full build: never another fast refresh.
+    ## @return True when a refresh ran.
+    ## @version 1
+    ## @utility
+    async def _refresh_one(self, target: Target, owed: bool) -> bool:
+        """A FAST REFRESH WAITING FOR ITS FULL BUILD (1.3.5) clears the `data` axis, so it is
+        checked separately and runs the full build, not another fast one.
+
+        @brief Measure and refresh one target.
+        @return Whether it refreshed.
+        """
+        if not Path(target.db_path).is_file():
+            return False
+        data = await anyio.to_thread.run_sync(self._data_stale, target)
+        derived = not data and await anyio.to_thread.run_sync(self._derived_pending, target)
+        if not (data or derived):
+            return False
+        await self._refresh_stale(target, fast=not (derived or owed), background=True)
+        return True
+
+    ## @brief The session's own project, while the session is in use.
+    ## @return Its Target, or None when idle or there is none.
+    ## @version 1
+    ## @utility
+    def _own_project(self) -> Target | None:
+        """@brief The default target if the last call was within the idle window. @return Target."""
+        if self._last_call is None or time.monotonic() - self._last_call > self._idle:
+            return None
+        try:
+            return self._current_active()
+        except Exception:
+            logger.debug("background refresh: the default target does not resolve")
+            return None
+
+    ## @brief Record a tool call: the session is in use, and the loop re-checks its watches.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    def _note_call(self) -> None:
+        """RUNS ON THE LOOP, so the event is set directly. A call alone does not refresh; it only
+        lets the loop start watching again after an idle stretch.
+
+        @brief Mark the session in use.
+        @return None.
+        """
+        self._last_call = time.monotonic()
+        if self._wake is not None:
+            self._wake.set()
+
+    ## @brief Keep the session's own project current while the session is in use.
+    ## @param interval Seconds between checks for a project whose file watch could not start.
+    ## @return None; runs until its task group is cancelled, or the parent is gone.
     ## v2 (1.3.6): woken by OS file events through `watcher.RepoWatcher`, not only by the interval.
     ## v3: refreshed targets are handed to the wiki hub, which rebuilds their built wikis.
-    ## @version 3
+    ## v4 (2.3, owner Q/A 2026-11-27): the language-server rules. Watches the own project only,
+    ## and only while in use; no interval sweep where a watch is running; a 1 s debounce; ends
+    ## the server when its parent is gone
+    ## @version 4
     ## @req REQ-DDB-MCP-004
     async def keep_current(self, interval: float) -> None:
-        """WOKEN BY A SAVE, OR BY THE INTERVAL (1.3.6). Each pass first reconciles the file
-        watches with the session's working set, then waits for whichever comes first: a relevant
-        file event or `interval` seconds. A burst of events is let settle for
-        `_WAKE_DEBOUNCE_SECONDS` and refreshed once. The watches stop with the loop.
+        """WOKEN BY A SAVE, NOT A TIMER. Each pass reconciles the watch with the own project (none
+        while idle), then waits for a file event or a call. The interval applies only to a project
+        whose watch could not start (the logged fallback), and to a pending full build. A burst of
+        events settles for `_WAKE_DEBOUNCE_SECONDS` and is refreshed once; a wake from a call
+        alone refreshes nothing. The watches stop with the loop.
 
         @brief Background refresh loop.
         @return None.
-        @version 3
         """
         self._wake_token = anyio.lowlevel.current_token()
         self._wake = anyio.Event()
         try:
-            while True:
-                self._watcher.sync({t.repo_path for t in self._touched.values()})
-                with anyio.move_on_after(interval):
-                    await self._wake.wait()
-                if self._wake.is_set():
-                    self._wake = anyio.Event()
-                    await anyio.sleep(_WAKE_DEBOUNCE_SECONDS)
-                refreshed = await self.refresh_touched()
-                hub = getattr(self, "wiki_hub", None)
-                if refreshed and hub is not None:
-                    hub.refreshed(refreshed)
+            while not self._orphaned():
+                own = self._own_project()
+                self._watcher.sync({own.repo_path} if own is not None else set())
+                sweep = self._pending_full or (
+                    own is not None and not self._watcher.watching(own.repo_path)
+                )
+                await self._wait_for_work(interval if sweep else self._quiet_wait())
+                if sweep or self._file_event:
+                    self._file_event = False
+                    await self._pass()
         finally:
             self._watcher.stop()
 
-    ## @brief Wake the refresh loop from a file-watch thread.
+    ## @brief Wait for a wake or the timeout; let a burst of file events settle.
+    ## @param timeout Seconds to wait at most.
     ## @return None.
     ## @version 1
+    ## @utility
+    async def _wait_for_work(self, timeout: float) -> None:
+        """THE DEBOUNCE RESTARTS ON EACH EVENT, so a commit's writes are one pass.
+
+        @brief Wait, then settle.
+        @return None.
+        """
+        with anyio.move_on_after(timeout):
+            await self._wake.wait()
+        while self._wake.is_set():
+            self._wake = anyio.Event()
+            if not self._file_event:
+                return
+            with anyio.move_on_after(_WAKE_DEBOUNCE_SECONDS):
+                await self._wake.wait()
+
+    ## @brief One background pass, handing what it refreshed to the wiki hub.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    async def _pass(self) -> None:
+        """@brief Refresh and notify the hub. @return None."""
+        refreshed = await self.refresh_touched()
+        hub = getattr(self, "wiki_hub", None)
+        if refreshed and hub is not None:
+            hub.refreshed(refreshed)
+
+    ## @brief How long a loop with nothing to sweep waits before looking again.
+    ## @return Seconds: until the session goes idle, at most `_PARENT_CHECK_SECONDS`.
+    ## @version 1
+    ## @utility
+    def _quiet_wait(self) -> float:
+        """@brief Time to the idle boundary, capped. @return Seconds."""
+        if self._last_call is None:
+            return _PARENT_CHECK_SECONDS
+        left = self._idle - (time.monotonic() - self._last_call)
+        return max(0.05, min(left, _PARENT_CHECK_SECONDS)) if left > 0 else _PARENT_CHECK_SECONDS
+
+    ## @brief Whether the process that started this server is gone, and if so, end serving.
+    ## @return True when orphaned.
+    ## @version 1
+    ## @utility
+    def _orphaned(self) -> bool:
+        """A LANGUAGE SERVER EXITS WITH ITS CLIENT (`processId` in `initialize`). A stdio server
+        normally sees end-of-file first; this covers the re-parented case, where nothing else would
+        end it.
+
+        @brief Detect a lost parent.
+        @return Bool.
+        """
+        if _parent_pid() == self._parent:
+            return False
+        logger.warning("clew-mcp: the parent process %d is gone; ending this server", self._parent)
+        if self.on_orphaned is not None:
+            self.on_orphaned()
+        return True
+
+    ## @brief Wake the refresh loop from a file-watch thread.
+    ## @return None.
+    ## v2: sets the file-event flag through _file_woke (2.3)
+    ## @version 2
     ## @utility
     def _on_file_change(self) -> None:
         """CALLED ON WATCHDOG'S THREAD, so the event is set through the loop's token. Never raises:
@@ -1774,9 +1994,19 @@ class DocsDbServer:
         if wake is None or token is None:
             return
         try:
-            anyio.from_thread.run_sync(wake.set, token=token)
+            anyio.from_thread.run_sync(self._file_woke, token=token)
         except Exception:
             logger.debug("file event dropped: the refresh loop is not running")
+
+    ## @brief On the loop: a file event arrived; wake the loop for a pass.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    def _file_woke(self) -> None:
+        """@brief Mark and wake. @return None."""
+        self._file_event = True
+        if self._wake is not None:
+            self._wake.set()
 
     ## @brief The staleness axes in play right now, for stamping onto query replies.
     ## @return List of {axis, message}; EMPTY when the tool is current or has no target.
@@ -3574,7 +3804,8 @@ def _init_options(mcp: MCPServer) -> Any:
 ## with it.
 ## v3: the hub is attached to the tools (`wiki_url`) and the refresh loop (rebuilds), P4c-2a.
 ## v4: opt-in channel push of wiki comments (2.1, owner Q/A 2026-11-24)
-## @version 4
+## v5: ends when the server's parent process is gone (2.3, owner Q/A 2026-11-27)
+## @version 5
 ## @req REQ-DDB-MCP-004
 async def serve(
     mcp: MCPServer, state: DocsDbServer, interval: float, transport: Any = None
@@ -3601,11 +3832,14 @@ async def serve(
         hub.on_comment = CHANNEL.push_from_thread
     try:
         async with anyio.create_task_group() as tg:
+            ## 2.3: a server whose parent is gone ends its transport (the loop detects it).
+            state.on_orphaned = tg.cancel_scope.cancel
             if interval > 0:
                 tg.start_soon(state.keep_current, interval)
             await serving(mcp)
             tg.cancel_scope.cancel()
     finally:
+        state.on_orphaned = None
         wikihub.attach(state, None)
         wikihub.stop(hub, state_home())
 

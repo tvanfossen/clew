@@ -25,10 +25,13 @@ flowchart LR
   thread entry points, the locks held around a call.
 - **Answers that say what they do not know.** An unresolved call, a layer that failed to build,
   or a file clew cannot parse is reported as *unresolved* — never quietly as "none".
-- **An index that keeps itself current.** A saved file refreshes its repository's index within
-  about a second (a file-change event, not a poll); a query against a stale index refreshes it
-  before answering, and only edited files are re-parsed. Separate git worktrees get separate
-  indexes.
+- **An index that keeps itself current, and stays quiet otherwise.** While a session is in use,
+  a saved file in its own project refreshes that index within a couple of seconds (a file-change
+  event, not a poll; a burst of writes is one refresh, run at low CPU and disk priority). Any
+  other repository is refreshed when it is queried. After `CLEW_IDLE_SECONDS` (default 600) with
+  no tool call, the server does no background work at all, and it exits when the session's
+  process is gone. A query against a stale index refreshes it before answering, and only edited
+  files are re-parsed. Separate git worktrees get separate indexes.
 - **A wiki generated from the index.** Requirements and the tests that verify them, sequence
   flows, a system map and a page per function, built as a static site, as Markdown for a GitHub
   or Azure DevOps wiki, or served live by the MCP server ([the wiki](https://github.com/tvanfossen/clew/blob/main/docs/WIKI.md)).

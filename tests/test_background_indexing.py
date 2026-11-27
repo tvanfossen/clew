@@ -229,11 +229,15 @@ async def test_a_directory_that_is_not_a_repository_is_never_built_automatically
 async def test_the_background_pass_refreshes_only_indexes_this_session_used(
     tmp_path: Path, rich_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """THE WORKING SET, NOT THE DISK. A session keeps current what it has answered from; a
-    repository some other session registered is not this process's to rebuild on a timer.
+    """THE WORKING SET, NOT THE DISK. A repository some other session registered is not this
+    process's to rebuild on a timer.
 
-    @brief refresh_touched rebuilds a stale index the session queried, and nothing else.
-    @version 1
+    SPEC CHANGED (2.3, owner Q/A 2026-11-27): the working set is the session's OWN project while
+    the session is in use, not every index it ever answered from (tests/test_quiet_refresh.py).
+    The property this test pins is unchanged: the other repository is never rebuilt.
+
+    @brief refresh_touched rebuilds the session's own stale index, and nothing else.
+    @version 2
     """
     registry = st.TargetRegistry(tmp_path / "state")
     _mcp, state = build_server(registry)
@@ -243,6 +247,8 @@ async def test_the_background_pass_refreshes_only_indexes_this_session_used(
         target = registry.register(repo)
         Path(target.db_path).write_bytes(rich_db.read_bytes())
     state.tools.dossier("sensor_poll", target=str(used))
+    state.active = st.target_for(used, registry.home)
+    state._note_call()
 
     monkeypatch.setattr(state, "_data_stale", lambda _target: True)
     build = _RecordingBuild(rich_db)
@@ -273,6 +279,8 @@ async def test_serve_runs_the_background_loop_beside_the_transport(tmp_path: Pat
         return []
 
     state.refresh_touched = _pass
+    ## FIXTURE CHANGED (2.3): a quiet loop runs no pass without work, so one is queued.
+    state._pending_full["x"] = None
 
     async def _until_a_pass(_mcp: object) -> None:
         await ran.wait()
@@ -437,6 +445,9 @@ async def test_a_query_takes_the_fast_tier_and_the_tick_runs_the_full_build(
     target = registry.register(repo)
     Path(target.db_path).write_bytes(rich_db.read_bytes())
     state.tools.dossier("sensor_poll", target=str(repo))
+    ## FIXTURE CHANGED (2.3): the background tick covers the session's own project in use.
+    state.active = target
+    state._note_call()
     build = _RecordingBuild(rich_db)
     state._run_build = build
     fast_calls: list[bool] = []

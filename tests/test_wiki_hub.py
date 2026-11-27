@@ -355,8 +355,19 @@ def test_the_refresh_loop_tells_the_hub_what_it_refreshed(monkeypatch: pytest.Mo
         return ["a-123456"]
 
     monkeypatch.setattr(server, "refresh_touched", refresh, raising=False)
-    server._watcher = type("W", (), {"sync": lambda self, paths: None, "stop": lambda self: None})()
+    server._watcher = type(
+        "W",
+        (),
+        {"sync": lambda self, paths: None, "stop": lambda self: None, "watching": lambda s, r: 0},
+    )()
     server._touched = {}
+    ## FIXTURE CHANGED (2.3, the quiet refresh): the loop runs a pass only when there is work,
+    ## so one pending full build is queued; `__new__` skips `__init__`, so its state is set here.
+    from clew.mcp_server.server import _parent_pid
+
+    server._pending_full = {"a-123456": None}
+    server._last_call, server._idle, server._file_event = None, 600.0, False
+    server._parent, server.on_orphaned = _parent_pid(), None
 
     async def run() -> None:
         with anyio.move_on_after(0.5):

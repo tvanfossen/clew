@@ -17,7 +17,7 @@ A watch that cannot start (no inotify slots left, an unsupported filesystem) is 
 loop keeps its interval sweep: slower, never broken.
 
 @brief Repository file-change watching for the refresh loop.
-@version 1
+@version 2
 """
 
 from __future__ import annotations
@@ -107,6 +107,19 @@ class RepoWatcher:
                     root,
                     exc,
                 )
+
+    ## @brief Whether a root has a running watch.
+    ## @param root A repository root.
+    ## @return True when its watch started; False when it was never asked for or could not start.
+    ## @version 1
+    ## @utility
+    def watching(self, root: str) -> bool:
+        """2.3: the refresh loop sweeps on its interval ONLY where this is False.
+
+        @brief Is this root watched.
+        @return Bool.
+        """
+        return root in self._watches
 
     ## @brief Stop watching everything.
     ## @return None.

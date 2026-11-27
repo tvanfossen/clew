@@ -54,7 +54,9 @@ async def test_a_saved_file_wakes_the_refresh_loop(
     _mcp, state = build_server(registry)
     repo = tmp_path / "repo"
     repo.mkdir()
-    state._touched["t"] = registry.register(repo)
+    ## FIXTURE CHANGED (2.3): the loop watches the session's own project while it is in use.
+    state.active = registry.register(repo)
+    state._note_call()
     passes: list[float] = []
 
     async def _record() -> list[str]:
