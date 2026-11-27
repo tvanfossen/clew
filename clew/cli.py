@@ -1998,7 +1998,8 @@ def _doxygen_meta(args) -> dict[str, str]:
 ## v74: #72 bug 2: name an alias that rewrites the requirement tag (2.1)
 ## v75: Catch2 cases as covering tests (clew#74, 2.1)
 ## v76: declared failure modes (2.2, test flowchart F1)
-## @version 76
+## v77: callback edges get the test patterns (2.3, clew#76)
+## @version 77
 ## @req REQ-DDB-PIPE-001
 ## @req REQ-DDB-MCP-004
 ## @req REQ-DDB-CONFIG-007
@@ -2262,7 +2263,9 @@ def _build_stages(
     ## and reached only the Doxyfile and `build_meta`, so branch selection was making its
     ## decisions from a configuration that was sitting in scope, unread — the same
     ## "declaration reachable only from argv" shape the no-hardcoding mandate names.
-    import_callback_registration_edges(output, repo_root, cache, preprocessor)
+    import_callback_registration_edges(
+        output, repo_root, cache, preprocessor, tuple(_test_paths(args, decl).values)
+    )
     timer.mark("callback_edges")
 
     ## Via `_declared_or_flag` like every other section (resolved into `lock_source`

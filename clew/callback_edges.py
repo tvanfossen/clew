@@ -140,8 +140,17 @@ function's call sites, not from the branch they were written in, and
 `mbedtls_threading_set_alt` is itself inside `#if defined(MBEDTLS_THREADING_ALT)` —
 honouring its guard would delete the registration path whenever pthread is declared.
 
+2.3, clew#76 — STRUCT FIELDS. A function pointer stored in a struct field (entropic's
+`iface.generate = iface_generate;`, called as `inference_.generate(...)`) is a fourth shape,
+keyed by the field name as `.field` so it never collides with a global: `x.f = fn`, `x->f = &fn`
+and `{ .f = fn }` bind it; `y.f(...)` / `y->f(...)` call it. Type-blind like the rest, with two
+guards: the field must be DECLARED as a function pointer (doxygen's type, or the syntax tree's
+field declaration against the index's function-pointer typedefs), so `cfg.path = gguf;` with a
+string local never binds; and a field name bound to several functions emits fuzzy edges only,
+except that a production call site ignores bindings made only in test code (a mock).
+
 @brief Callback-registration call-edge resolver (Layer 4, source='fnptr').
-@version 6
+@version 7
 """
 
 from __future__ import annotations
@@ -161,6 +170,7 @@ from .harvest import Harvester, enclosing, run_harvest
 from .indexcache import IndexCache
 from .preprocessor import PreprocessorConfig, evaluate_condition
 from .pyast import node_text
+from .testscope import is_test_path
 from .vocabulary import STAGE_FNPTR, check
 
 
@@ -202,12 +212,17 @@ class _CallbackCollector:
         "_known_names_at",
         "call_sites",
         "direct_bindings",
+        "fields",
         "registrations",
         "signatures",
+        "prod_bound",
+        "test_bound",
+        "test_callers",
     )
 
     ## @brief Initialize empty signature, registration, and call-site maps.
-    ## @version 4
+    ## v5: `fields`, struct field declarations (2.3, clew#76)
+    ## @version 5
     ## @utility
     def __init__(self) -> None:
         self.signatures: dict[int, _FunctionSignature] = {}
@@ -233,6 +248,15 @@ class _CallbackCollector:
         # callee_name -> list of (caller_rowid, ordered arg identifier
         # texts, None where an argument isn't a plain identifier)
         self.call_sites: dict[str, list[tuple[int, list[str | None]]]] = {}
+        ## 2.3 (clew#76): struct fields as declared, (name, "(*)" or the type's text), so a
+        ## field doxygen never indexed (a struct inside a preprocessor block it drops) can
+        ## still be recognised as a function pointer.
+        self.fields: set[tuple[str, str]] = set()
+        ## 2.3: (global, function) pairs bound in TEST code, and the callers that are test code,
+        ## so a production call through a field is not made ambiguous by a test's mock binding.
+        self.test_bound: set[tuple[str, str]] = set()
+        self.prod_bound: set[tuple[str, str]] = set()
+        self.test_callers: set[int] = set()
 
     ## @brief The set of function names any collected signature uses.
     ## @return Frozen set of signature names.
@@ -524,13 +548,214 @@ def _harvest_rust_struct_literal_field(field_init_node: Any, src_bytes: bytes) -
 ## @param assign_node An `assignment_expression` node.
 ## @param src_bytes The file's raw bytes.
 ## @return A registration record, or None when neither shape matches.
-## @version 1
+## v2: C/C++ struct-field bindings (2.3, clew#76)
+## @version 2
 ## @utility
 def _harvest_assignment_registration(assign_node: Any, src_bytes: bytes) -> list[Any] | None:
-    """@brief Dispatch one assignment to the C or Rust registration harvester."""
-    return _harvest_registration(assign_node, src_bytes) or _harvest_rust_field_registration(
-        assign_node, src_bytes
+    """2.3: the C/C++ struct-field shape (`x.f = fn`, `x->f = &fn`) is tried between the two.
+
+    @brief Dispatch one assignment to the C, C field or Rust registration harvester.
+    """
+    return (
+        _harvest_registration(assign_node, src_bytes)
+        or _harvest_c_field_registration(assign_node, src_bytes)
+        or _harvest_rust_field_registration(assign_node, src_bytes)
     )
+
+
+## The key prefix a struct-field binding is recorded under, so a field never collides with a
+## global of the same name: `.generate` is the field, `generate` the global.
+FIELD_KEY = "."
+
+
+## @brief The function a field is bound to: `fn` or `&fn`.
+## @param value The right-hand side or initializer value node.
+## @param src_bytes The file's raw bytes.
+## @return The function name, or None for any other expression.
+## @version 1
+## @utility
+def _bound_function(value: Any, src_bytes: bytes) -> str | None:
+    """@brief Unwrap an address-of. @return The name or None."""
+    if value is not None and value.type == "pointer_expression":
+        value = value.child_by_field_name("argument")
+    return node_text(value, src_bytes) if value is not None and value.type == "identifier" else None
+
+
+## @brief The bindings one call site of a field reaches, graded.
+## @param global_name The binding key (a field key starts with FIELD_KEY).
+## @param bound Live bindings, name -> certain.
+## @param caller_rowid The calling function.
+## @param collector The collector (test-code bindings and callers).
+## @return name -> certain, for this call site.
+## @version 1
+## @utility
+def _field_targets(
+    global_name: str, bound: dict[str, bool], caller_rowid: int, collector: _CallbackCollector
+) -> dict[str, bool]:
+    """A FIELD NAME IS NOT A TYPE (2.3, clew#76): bound to several functions it may be two
+    structs sharing a field name, so every edge is then fuzzy, never a guess. A PRODUCTION call
+    site does not see bindings made only in test code (a test's `mock.generate = mock_fn` must
+    not make `inference_.generate(...)` ambiguous); a test call site sees them all.
+
+    @brief Per-call-site field targets.
+    @return The graded targets.
+    """
+    if not global_name.startswith(FIELD_KEY):
+        return bound
+    if caller_rowid not in collector.test_callers:
+        production = {
+            n: c
+            for n, c in bound.items()
+            if (global_name, n) not in collector.test_bound
+            or (global_name, n) in collector.prod_bound
+        }
+        bound = production or bound
+    return dict.fromkeys(bound, False) if len(bound) > 1 else bound
+
+
+## @brief The names of the struct fields declared as function pointers.
+## @param conn Open index connection.
+## @param declared Field declarations from the harvest, (name, "(*)" or type text).
+## @return Field names typed `T (*)(...)`, as a function-pointer typedef, or `std::function`.
+## @version 1
+## @utility
+def _function_pointer_fields(
+    conn: sqlite3.Connection, declared: set[tuple[str, str]] | None = None
+) -> frozenset[str]:
+    """THE TYPE IS WHAT MAKES A FIELD A BINDING SITE, and doxygen records it: an inline pointer
+    reads `void(*)`, a typedef'd one names a typedef whose type reads `int(*)`. A field of any
+    other type (`std::string path`) never binds, however its assignment looks.
+
+    @brief Function-pointer field names.
+    @return The names.
+    """
+    typedefs = _function_pointer_typedefs(conn)
+    harvested = {
+        name
+        for name, kind in declared or ()
+        if kind == FIELD_POINTER or "std::function" in kind or _bare_type(kind) in typedefs
+    }
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT v.name FROM memberdef v WHERE v.kind = 'variable' AND ("
+            "v.type LIKE '%(*%' OR v.type LIKE '%std::function%' OR EXISTS ("
+            "SELECT 1 FROM memberdef t WHERE t.kind = 'typedef' AND (t.type LIKE '%(*%' "
+            "OR t.type LIKE '%std::function%') AND (TRIM(v.type) = t.name "
+            "OR TRIM(v.type) LIKE '%::' || t.name)))"
+        ).fetchall()
+    except sqlite3.Error:
+        rows = []
+    return frozenset(str(r[0]) for r in rows) | frozenset(harvested)
+
+
+## @brief The typedef names the index records as function pointers or std::function.
+## @param conn Open index connection.
+## @return Names.
+## @version 1
+## @utility
+def _function_pointer_typedefs(conn: sqlite3.Connection) -> frozenset[str]:
+    """@brief Function-pointer typedef names. @return Names."""
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT name FROM memberdef WHERE kind = 'typedef' AND "
+            "(type LIKE '%(*%' OR type LIKE '%std::function%')"
+        ).fetchall()
+    except sqlite3.Error:
+        return frozenset()
+    return frozenset(str(r[0]) for r in rows)
+
+
+## @brief A type's last scope segment without template arguments: `ns::fn_t` -> `fn_t`.
+## @param text The declared type text.
+## @return The bare name.
+## @version 1
+## @utility
+def _bare_type(text: str) -> str:
+    """@brief Strip scope and template arguments. @return Name."""
+    return text.split("<", 1)[0].rsplit("::", 1)[-1].strip()
+
+
+## The harvested kind of a field declared inline as a function pointer (`int (*f)(int);`).
+FIELD_POINTER = "(*)"
+
+
+## @brief Harvest one struct field declaration: its name and whether it is a function pointer.
+## @param decl_node A field_declaration node.
+## @param src_bytes The file's raw bytes.
+## @return [name, "(*)" or the type's text], or None when it has no single field name.
+## @version 1
+## @utility
+def _harvest_c_field_declaration(decl_node: Any, src_bytes: bytes) -> list[Any] | None:
+    """2.3, clew#76: entropic's `InferenceInterface` sits where doxygen indexes none of its
+    members, so the type is read from the syntax tree too. A `function_declarator` declarator is
+    an inline pointer; otherwise the type's text is kept and checked against the index's
+    function-pointer typedefs at emission.
+
+    @brief Per-file field-declaration harvest.
+    @return Record or None.
+    """
+    declarator = decl_node.child_by_field_name("declarator")
+    if declarator is None:
+        return None
+    if declarator.type == "field_identifier":
+        type_node = decl_node.child_by_field_name("type")
+        kind = node_text(type_node, src_bytes) if type_node is not None else ""
+        return [node_text(declarator, src_bytes), kind]
+    if declarator.type != "function_declarator":
+        return None
+    stack = [declarator]
+    while stack:
+        node = stack.pop()
+        if node.type == "field_identifier":
+            return [node_text(node, src_bytes), FIELD_POINTER]
+        stack.extend(node.named_children)
+    return None
+
+
+## @brief Harvest `x.field = fn;` / `x->field = &fn;` as a struct-field binding (C/C++).
+## @param assign_node An assignment_expression node.
+## @param src_bytes The file's raw bytes.
+## @return [line, ".field", rhs_name, guards], or None when the shape does not match.
+## @version 1
+## @req REQ-DDB-INDEX-006
+def _harvest_c_field_registration(assign_node: Any, src_bytes: bytes) -> list[Any] | None:
+    """2.3, clew#76 item 2 (entropic: `iface.generate = iface_generate;`). TYPE-BLIND, keyed by
+    the field name, like the global layer: which struct the field belongs to is not known here,
+    so a field name bound to several functions emits only fuzzy edges (`_emit_resolved_edges`).
+    The C `field_expression` carries its receiver as `argument`; Rust's carries `value`, so a
+    Rust assignment never matches here.
+
+    @brief Per-file C/C++ struct-field binding harvest.
+    @return Registration record, or None.
+    """
+    left = assign_node.child_by_field_name("left")
+    if left is None or left.type != "field_expression":
+        return None
+    field = left.child_by_field_name("field")
+    rhs = _bound_function(assign_node.child_by_field_name("right"), src_bytes)
+    if left.child_by_field_name("argument") is None or field is None or rhs is None:
+        return None
+    key = FIELD_KEY + node_text(field, src_bytes)
+    return [assign_node.start_point[0] + 1, key, rhs, _guard_chain(assign_node, src_bytes)]
+
+
+## @brief Harvest a designated initializer `{ .field = fn }` as a struct-field binding (C/C++).
+## @param pair_node An initializer_pair node.
+## @param src_bytes The file's raw bytes.
+## @return [line, ".field", rhs_name, guards], or None when the shape does not match.
+## @version 1
+## @req REQ-DDB-INDEX-006
+def _harvest_c_designated_binding(pair_node: Any, src_bytes: bytes) -> list[Any] | None:
+    """@brief Per-file designated-initializer binding harvest. @return Record or None."""
+    designator = pair_node.child_by_field_name("designator")
+    rhs = _bound_function(pair_node.child_by_field_name("value"), src_bytes)
+    if designator is None or designator.type != "field_designator" or rhs is None:
+        return None
+    field = next(iter(designator.named_children), None)
+    if field is None:
+        return None
+    key = FIELD_KEY + node_text(field, src_bytes)
+    return [pair_node.start_point[0] + 1, key, rhs, _guard_chain(pair_node, src_bytes)]
 
 
 ## @brief Harvest one `TYPE (*name)(...) = identifier;` initializer as a candidate binding.
@@ -666,7 +891,8 @@ def _guard_of(node: Any, src_bytes: bytes, negated: bool) -> list[Any]:
 
 ## @brief Harvest one call_expression's callee name + argument identifiers.
 ## @return [line, callee_name, arg_texts], or None when the callee isn't an identifier.
-## @version 1
+## v2: C/C++ struct-field bindings (2.3, clew#76)
+## @version 2
 ## @utility
 def _harvest_call_site(call_node: Any, src_bytes: bytes) -> list[Any] | None:
     """Argument slots that aren't plain identifiers record as None — the raw
@@ -676,9 +902,17 @@ def _harvest_call_site(call_node: Any, src_bytes: bytes) -> list[Any] | None:
     @version 1
     """
     callee_node = call_node.child_by_field_name("function")
-    if callee_node is None or callee_node.type != "identifier":
+    ## 2.3 (clew#76): `x.f(...)` / `x->f(...)` calls the struct field `.f`.
+    if callee_node is not None and callee_node.type == "field_expression":
+        field = callee_node.child_by_field_name("field")
+        if callee_node.child_by_field_name("argument") is None or field is None:
+            return None
+        callee_node, prefix = field, FIELD_KEY
+    elif callee_node is None or callee_node.type != "identifier":
         return None
-    callee_name = src_bytes[callee_node.start_byte : callee_node.end_byte].decode(
+    else:
+        prefix = ""
+    callee_name = prefix + src_bytes[callee_node.start_byte : callee_node.end_byte].decode(
         "utf-8",
         errors="replace",
     )
@@ -836,7 +1070,8 @@ def _harvest_rust_signature(func_item: Any, src_bytes: bytes) -> list[Any] | Non
 
 
 ## @brief Route one AST node into the matching harvest bucket.
-## @version 4
+## v5: C/C++ struct-field bindings (2.3, clew#76)
+## @version 5
 ## @utility
 def _harvest_callback_node(node: Any, src_bytes: bytes, out: dict[str, list]) -> None:
     """Dispatch by node type — extracted from `_harvest_callback_file` to keep
@@ -861,6 +1096,9 @@ def _harvest_callback_node(node: Any, src_bytes: bytes, out: dict[str, list]) ->
         ## shares the `regs` bucket and the cached-payload format does not change.
         "init_declarator": ("regs", _harvest_init_binding),
         "field_initializer": ("regs", _harvest_rust_struct_literal_field),
+        ## 2.3 (clew#76): `{ .field = fn }` binds the struct field `.field`.
+        "initializer_pair": ("regs", _harvest_c_designated_binding),
+        "field_declaration": ("fields", _harvest_c_field_declaration),
         "call_expression": ("calls", _harvest_call),
     }
     entry = handlers.get(node.type)
@@ -874,7 +1112,8 @@ def _harvest_callback_node(node: Any, src_bytes: bytes, out: dict[str, list]) ->
 
 ## @brief Walk one parsed file's AST, harvesting signatures/registrations/call sites.
 ## @return {"sigs": [...], "regs": [...], "calls": [...]} in walk order.
-## @version 3
+## v4: a fields bucket (2.3, clew#76)
+## @version 4
 ## @utility
 def _harvest_callback_file(tree: Any, src_bytes: bytes) -> dict[str, list]:
     """Single stack-based walk collecting everything Layer 4 needs from one
@@ -884,7 +1123,7 @@ def _harvest_callback_file(tree: Any, src_bytes: bytes) -> dict[str, list]:
     @brief Walk one file for callback-edge source material.
     @version 3
     """
-    out: dict[str, list] = {"sigs": [], "regs": [], "calls": []}
+    out: dict[str, list] = {"sigs": [], "regs": [], "calls": [], "fields": []}
     stack = [tree.root_node]
     while stack:
         node = stack.pop()
@@ -914,7 +1153,10 @@ class _CallbackHarvester(Harvester):
     #    shapes for the two existing dispatch entries (`assignment_expression`,
     #    `call_expression`). A payload cached at 3 was walked before any of that
     #    existed, so it is missing every Rust registration/call site outright.
-    stage_version = 4
+    # 6 (2.3, clew#76): C/C++ struct-field bindings (`x.f = fn`, `{ .f = fn }`), field calls
+    #    (`x.f(...)`) and field declarations (`fields`); a payload cached at 4 holds none of them.
+    #    (5 was this commit's development value, cached without `fields`, so it is skipped.)
+    stage_version = 6
     label = "callback edges"
 
     ## @brief Harvest one file's callback-edge source material.
@@ -1005,12 +1247,14 @@ def _fold_registrations(
 
 
 ## @brief Fold one file's cached callback payload into the cross-file collector.
-## @version 1
+## v2: folds struct field declarations (2.3, clew#76)
+## @version 2
 ## @utility
 def _fold_callback_payload(
     payload: dict[str, list],
     funcs_in_file: list[tuple[int, str, int, int]],
     collector: _CallbackCollector,
+    in_test: bool = False,
 ) -> None:
     """Signatures resolve first (registrations read them), then registrations,
     then call sites — the same dependency order the single-pass walk enforced
@@ -1021,8 +1265,13 @@ def _fold_callback_payload(
     """
     _fold_signatures(payload, funcs_in_file, collector)
     _fold_registrations(payload, funcs_in_file, collector)
+    collector.fields.update((str(n), str(t)) for n, t in payload.get("fields", []))
+    pairs = {(str(g), str(r)) for _ln, g, r, _gd in payload["regs"]}
+    (collector.test_bound if in_test else collector.prod_bound).update(pairs)
     for line, callee_name, arg_texts in payload["calls"]:
         caller_rowid = _ast_caller_at_line(funcs_in_file, line)
+        if caller_rowid is not None and in_test:
+            collector.test_callers.add(caller_rowid)
         if caller_rowid is not None:
             collector.call_sites.setdefault(callee_name, []).append(
                 (caller_rowid, list(arg_texts)),
@@ -1398,12 +1647,14 @@ def _branch_eliminated_bindings(
 
 
 ## @brief Emit call_edges rows for every resolved callback global.
-## @version 6
+## v7: C/C++ struct-field bindings (2.3, clew#76)
+## @version 7
 ## @utility
 def _emit_resolved_edges(
     collector: _CallbackCollector,
     name_to_rowids: dict[str, list[int]],
     config: PreprocessorConfig | None = None,
+    pointer_fields: frozenset[str] = frozenset(),
 ) -> tuple[list[tuple[int, int, str]], list[tuple[int, int, str]], list[_ExternalBoundary]]:
     """For each bound global, every call site of that global becomes a call_edges row
     to each bound function — tiered resolved/fuzzy exactly like Layer 3. A
@@ -1458,6 +1709,10 @@ def _emit_resolved_edges(
     edges_fuzzy: list[tuple[int, int, str]] = []
     boundaries: list[_ExternalBoundary] = []
     for global_name in collector.registrations.keys() | collector.direct_bindings.keys():
+        ## ONLY A FUNCTION-POINTER FIELD BINDS (2.3, clew#76): `cfg.path = gguf;` with a string
+        ## local named like a function, and `entry.path()`, emitted 70 false edges on entropic.
+        if global_name.startswith(FIELD_KEY) and global_name[1:] not in pointer_fields:
+            continue
         registrations = collector.registrations.get(global_name, [])
         bound = _live_direct_bindings(global_name, collector, config)
         for func_rowid, param_index in registrations:
@@ -1485,7 +1740,9 @@ def _emit_resolved_edges(
         if not bound:
             continue
         for caller_rowid, _args in collector.call_sites.get(global_name, []):
-            for resolved_name, certain in bound.items():
+            for resolved_name, certain in _field_targets(
+                global_name, bound, caller_rowid, collector
+            ).items():
                 _ast_record_call_edge(
                     caller_rowid,
                     resolved_name,
@@ -1630,13 +1887,15 @@ def _log_branch_verdicts(collector: _CallbackCollector, config: PreprocessorConf
 ## @param repo_root Repository root (for resolving indexed relative paths).
 ## @param cache Optional incremental index cache; None disables caching.
 ## @param preprocessor The resolved preprocessor configuration, for gh#35 branch selection.
-## @version 7
+## v8: passes the function-pointer field names (2.3, clew#76)
+## @version 8
 ## @req REQ-DDB-PIPE-003
 def import_callback_registration_edges(
     db_path: Path,
     repo_root: Path,
     cache: IndexCache | None = None,
     preprocessor: PreprocessorConfig | None = None,
+    test_patterns: tuple[str, ...] | None = None,
 ) -> None:
     """Walk every indexed C/C++ file, detect `GLOBAL = PARAM;` callback
     registrations, resolve each to its concrete function(s), and insert
@@ -1659,16 +1918,20 @@ def import_callback_registration_edges(
     _ensure_external_boundaries_table(conn)
     name_to_rowids, file_funcs = _build_function_indexes(conn)
     collector = _CallbackCollector()
+    paths = dict(conn.execute("SELECT rowid, name FROM path")) if test_patterns else {}
     for path_rowid, payload in run_harvest(
         conn,
         repo_root,
         callback_harvester(),
         cache,
     ):
-        _fold_callback_payload(payload, file_funcs.get(path_rowid, []), collector)
+        in_test = bool(test_patterns) and is_test_path(
+            str(paths.get(path_rowid, "")), test_patterns
+        )
+        _fold_callback_payload(payload, file_funcs.get(path_rowid, []), collector, in_test)
 
     edges_resolved, edges_fuzzy, boundaries = _emit_resolved_edges(
-        collector, name_to_rowids, preprocessor
+        collector, name_to_rowids, preprocessor, _function_pointer_fields(conn, collector.fields)
     )
     inserted_resolved = conn.executemany(
         "INSERT OR IGNORE INTO call_edges "
