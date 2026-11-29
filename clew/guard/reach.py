@@ -181,6 +181,64 @@ class Reach:
         finally:
             conn.close()
 
+    ## @brief Why a function NOTHING in the repository calls has no caller (clew#80).
+    #  @version 1.0
+    #  @req REQ-DDB-GUARD-010
+    #  @param changed The changed function.
+    #  @return external.DECLARED_ELSEWHERE / PUBLIC_ENTRY, or None (it has a caller, is neither,
+    #          or there is no index).
+    def why_external(self, changed: Any) -> str | None:
+        from .external import external_reason
+
+        if self.db is None:
+            return None
+        conn = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)
+        try:
+            rowids = _same_function(conn, _rowids(conn, changed))
+            if not rowids or _outside_callers(conn, rowids) or _overridden(conn, rowids):
+                return None
+            marks = ",".join("?" * len(rowids))
+            prot = "COALESCE(m.prot, 0)" if _has_column(conn, "memberdef", "prot") else "0"
+            rows = conn.execute(
+                f"SELECT COALESCE(m.bodystart, 0), COALESCE(p.name, ''), COALESCE(m.line, 0), {prot} "
+                f"FROM memberdef m LEFT JOIN path p ON p.rowid = m.file_id WHERE m.rowid IN ({marks})",
+                rowids,
+            ).fetchall()
+        finally:
+            conn.close()
+        has_body = any(int(row[0]) > 0 for row in rows)
+        ## PUBLIC ONLY (found vetting entropic): a private or protected method cannot be called
+        ## from outside, whatever header declares it.
+        public = all(int(row[3]) == 0 for row in rows)
+        path, line = _declaration([row[:3] for row in rows], _relative(changed.file_path))
+        return external_reason(has_body, (path, self._text(path)), line, self._api_globs(), public)
+
+    ## @brief A repo-relative file's text, '' when it cannot be read.
+    #  @version 1.0
+    #  @utility
+    #  @param path Repo-relative path.
+    #  @return Text.
+    def _text(self, path: str) -> str:
+        if self.repo_root is None or not path:
+            return ""
+        try:
+            return (self.repo_root / path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+
+    ## @brief The repository's declared public-API globs (`wiki.api`), cached.
+    #  @version 1.0
+    #  @utility
+    #  @return Globs; empty without a repository or a declaration.
+    def _api_globs(self) -> tuple[str, ...]:
+        if not hasattr(self, "_api"):
+            self._api: tuple[str, ...] = ()
+            if self.repo_root is not None:
+                from ..wiki.config import load_wiki_config
+
+                self._api = tuple(load_wiki_config(self.repo_root)[0].api)
+        return self._api
+
     ## @brief The requirements the changed function's own index row carries.
     #  @details The index holds a declaration and its definition as ONE row, so a header
     #  prototype without `@req` gets its definition's tags here (2.2, clew#76).
@@ -438,6 +496,98 @@ def _rowids(conn: sqlite3.Connection, changed: Any) -> list[int]:
         if file_path in (decl, body) and (scope is None or _same_scope(row_scope, scope))
     ]
     return here or ([int(rows[0][0])] if len(rows) == 1 else [])
+
+
+## @brief Every row of the same function: the declaration and its definition (same name, scope).
+#  @version 1.0
+#  @utility
+#  @param rowids The changed function's rows.
+#  @return Those rows plus their same-name, same-scope siblings.
+def _same_function(conn: sqlite3.Connection, rowids: list[int]) -> list[int]:
+    out = set(rowids)
+    for r in rowids:
+        out.update(
+            int(x)
+            for (x,) in conn.execute(
+                "SELECT s.rowid FROM memberdef m JOIN memberdef s ON s.name = m.name "
+                "AND COALESCE(s.scope, '') = COALESCE(m.scope, '') AND s.kind = 'function' "
+                "WHERE m.rowid = ?",
+                (r,),
+            )
+        )
+    return sorted(out)
+
+
+## @brief Whether anything outside the function calls or starts it (clew#80).
+#  @version 1.0
+#  @utility
+#  @param rowids Every row of the function.
+#  @return True when a caller with a body, a shared-key writer, or a thread start reaches it.
+def _outside_callers(conn: sqlite3.Connection, rowids: list[int]) -> bool:
+    """EVERY CONFIDENCE COUNTS. The requirement walk ignores fuzzy edges, rightly, but "nothing
+    calls it" must not: measured on entropic, ReconnectPolicy's callers are fuzzy (two
+    overloads) and it was labelled a public entry point. A THREAD ENTRY is started inside the
+    repository, at its spawn site.
+
+    NOT callers: doxygen cross-references a declaration and its definition to each other, and a
+    bodiless declaration to functions near it (on the #80 fixture, `backend_info`, which has no
+    body, "called" `api_version`). Recursion is not a caller from outside either.
+    """
+    marks = ",".join("?" * len(rowids))
+    if (
+        _has_table(conn, "threads")
+        and conn.execute(
+            f"SELECT 1 FROM threads WHERE entry_memberdef_rowid IN ({marks}) LIMIT 1", rowids
+        ).fetchone()
+    ):
+        return True
+    sources = ["SELECT caller_rowid FROM call_edges WHERE callee_rowid IN ({m})"]
+    if _has_table(conn, "shared_key_edges"):
+        sources.append("SELECT writer_rowid FROM shared_key_edges WHERE reader_rowid IN ({m})")
+    query = (
+        "SELECT 1 FROM memberdef WHERE COALESCE(bodystart, 0) > 0 AND rowid NOT IN ({m}) "
+        "AND rowid IN (" + " UNION ".join(sources) + ") LIMIT 1"
+    ).format(m=marks)
+    return conn.execute(query, rowids * (1 + len(sources))).fetchone() is not None
+
+
+## @brief Whether a virtual function is overridden inside the repository (clew#80).
+#  @version 1.0
+#  @utility
+#  @param rowids Every row of the function.
+#  @return True when a `reimplements` row names it. Its calls then arrive through the overrides
+#          (entropic: ToolBase::execute, pure virtual, 49 overrides), so neither reason applies.
+def _overridden(conn: sqlite3.Connection, rowids: list[int]) -> bool:
+    if not _has_table(conn, "reimplements"):
+        return False
+    marks = ",".join("?" * len(rowids))
+    return (
+        conn.execute(
+            f"SELECT 1 FROM reimplements WHERE reimplemented_rowid IN ({marks}) LIMIT 1", rowids
+        ).fetchone()
+        is not None
+    )
+
+
+## @brief Whether a table has a column.
+#  @version 1.0
+#  @utility
+#  @return Bool.
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    return any(str(row[1]) == column for row in conn.execute(f"PRAGMA table_info({table})"))
+
+
+## @brief The declaration to judge: the changed file's own row, else the first.
+#  @version 1.0
+#  @utility
+#  @param rows (bodystart, declaration file, line) per row.
+#  @param changed_file The changed file, repo-relative.
+#  @return (file, line).
+def _declaration(rows: list[tuple[int, str, int]], changed_file: str) -> tuple[str, int]:
+    for _, path, line in rows:
+        if path == changed_file:
+            return path, int(line)
+    return (str(rows[0][1]), int(rows[0][2])) if rows else ("", 0)
 
 
 ## @brief The class or namespace part of the parser's `Scope::name(params)`.

@@ -648,7 +648,8 @@ def _place_untagged(
 #  @param cf The change.
 #  @param reach The caller walk.
 #  @return The reason the report prints.
-#  @version 1.0
+#  v1.1: an exported function nothing calls says why (clew#80)
+#  @version 1.1
 #  @utility
 def _why_unmapped(cf: ChangedFunction, reach: Any) -> str:
     from .reach import DESTROYED_IMPLICITLY, NO_CALLER, NO_INDEX
@@ -657,7 +658,7 @@ def _why_unmapped(cf: ChangedFunction, reach: Any) -> str:
         return NO_INDEX
     if cf.name.startswith("~"):
         return DESTROYED_IMPLICITLY
-    return NO_CALLER
+    return reach.why_external(cf) or NO_CALLER
 
 
 ## @brief The owners of a requirement's changed files, first-seen order, each once.

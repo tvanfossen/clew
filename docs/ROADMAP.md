@@ -39,8 +39,8 @@ milestone comes first.
 | #77 | concurrent builds can exit 0 and leave a near-empty index. Fixed in 2.0.0 by c13b3636 (the build lock owns the shared cache); 18 of 18 runs of the regression tests passed under gate load on 2026-11-29, so the issue is closed | landed | — |
 | #78 | a full build over an existing index differs from a fresh full build | planned | — |
 | #79 | call edges to constructors: init lists, local declarations, temporaries, `new T`, implicit default construction of fields; destructors get a reason only; deleted functions are never call targets | landed | [79](proposals/79-constructor-call-edges.md) |
-| #80 | guard impact: name why an exported function has no caller (declared here, defined outside; public entry point via `extern "C"` or `wiki.api`); rows stay unmapped | approved | [80](proposals/80-external-entry-reasons.md) |
-| #81 | `.tcc` / `.cu` / `.ino` as C++ | planned | — |
+| #80 | guard impact: name why an exported function has no caller (declared here, defined outside; public entry point via `extern "C"` or `wiki.api`); rows stay unmapped | landed | [80](proposals/80-external-entry-reasons.md) |
+| #81 | `.tcc` / `.ino` / `.cu` / `.cuh` as C++, on by default; CUDA launches and qualifiers masked to equal-length spaces | approved | [81](proposals/81-cpp-dialect-suffixes.md) |
 | #82 | thread lifecycle for Rust and Win32 | planned | — |
 | #83 | a script reader for code generators (Perl first) | planned | — |
 | #84 | source listing on public-API pages (PAPI gap 4) | planned | — |

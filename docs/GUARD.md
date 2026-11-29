@@ -117,6 +117,19 @@ its init list leaves to default construction. A destructor has no caller edge, b
 at scope exit or with its owner. A changed destructor that reaches no requirement is unmapped
 as `destroyed implicitly (scope or owner)`, not `no @req caller`.
 
+A changed function that NOTHING in the repository calls or starts as a thread says why it has no
+caller. Every edge confidence counts here, and doxygen's cross-references between a declaration
+and its definition, or from a bodiless declaration, do not count:
+
+| reason | when |
+|---|---|
+| `declared here, defined outside the repository` | no row of the function has a body (a plugin ABI, for example) |
+| `public entry point, called from outside the repository` | defined, declared public, and declared inside an `extern "C"` span or in a `wiki.api` file |
+
+Neither applies to a virtual method overridden in the repository, because its calls arrive
+through the overrides. A private or protected method is never a public entry point. These rows
+stay under `unmapped`: they explain the absence of a caller, they do not cover the requirement.
+
 ## Migrating from doxygen-guard
 
 1. Change the hook's `repo:` and `rev:` lines to point here, and the id from

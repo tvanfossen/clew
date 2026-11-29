@@ -1,6 +1,6 @@
 # #80 guard impact: name why an exported function has no caller
 
-status: approved (owner Q/A 2026-11-29)
+status: landed (2.4)
 milestone: v2.4.0
 
 ## Problem
@@ -57,3 +57,15 @@ no `@req` is still untraced, and the guard keeps saying so.
 1. **`extern "C"` alone counts.** A defined function inside a C linkage block, with no caller
    within reach, is a public entry point whether or not `wiki.api` is declared. The `wiki.api`
    globs add the C++ public surface.
+
+## As built (2.4)
+Vetting on entropic changed four details, none of them widening scope:
+- Every edge confidence counts as a caller here. ReconnectPolicy's callers are fuzzy and it was
+  first labelled a public entry point.
+- A thread entry has a caller, its spawn site (monitor_loop and others).
+- doxygen cross-references between a declaration and its definition, and from bodiless
+  declarations, are not callers.
+- A private or protected method is never a public entry point, and an overridden virtual gets
+  neither reason (ToolBase::execute: pure virtual, 49 overrides).
+
+The proposal said 9 `entropic_inference_*` functions; the count is 8.
