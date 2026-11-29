@@ -1,6 +1,6 @@
 # #79 Call edges to constructors
 
-status: approved (owner Q/A 2026-11-29)
+status: landed (2.4, see the commit 'feat(index): constructor call edges')
 milestone: v2.4.0
 
 ## Problem

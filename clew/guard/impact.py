@@ -610,12 +610,13 @@ def build_report(
 ## @brief File an untagged change under the requirements its callers reach, else as unmapped.
 #  v1.1: a declaration takes its definition's requirements (clew#76)
 #  v1.2: direct_tested instead of unmapped; copies carry the function's fields (2.3, clew#76)
-#  @version 1.2
+#  v1.3: the reason comes from _why_unmapped (a destructor's is its own, clew#79)
+#  @version 1.3
 #  @utility
 def _place_untagged(
     cf: ChangedFunction, reach: Any, req_funcs: dict[str, list[ChangedFunction]], extras: Any
 ) -> None:
-    from .reach import NO_CALLER, NO_INDEX, TEST_CODE
+    from .reach import TEST_CODE
 
     if reach.is_test(cf.file_path):
         extras.unmapped.append({"name": cf.name, "file": cf.file_path, "reason": TEST_CODE})
@@ -638,8 +639,25 @@ def _place_untagged(
             {"name": cf.name, "file": cf.file_path, "direct_tests": cf.direct_tests}
         )
         return
-    reason = NO_INDEX if reach.db is None else NO_CALLER
-    extras.unmapped.append({"name": cf.name, "file": cf.file_path, "reason": reason})
+    extras.unmapped.append(
+        {"name": cf.name, "file": cf.file_path, "reason": _why_unmapped(cf, reach)}
+    )
+
+
+## @brief Why a change that reaches no requirement reaches none.
+#  @param cf The change.
+#  @param reach The caller walk.
+#  @return The reason the report prints.
+#  @version 1.0
+#  @utility
+def _why_unmapped(cf: ChangedFunction, reach: Any) -> str:
+    from .reach import DESTROYED_IMPLICITLY, NO_CALLER, NO_INDEX
+
+    if reach.db is None:
+        return NO_INDEX
+    if cf.name.startswith("~"):
+        return DESTROYED_IMPLICITLY
+    return NO_CALLER
 
 
 ## @brief The owners of a requirement's changed files, first-seen order, each once.

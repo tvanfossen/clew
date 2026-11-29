@@ -109,6 +109,14 @@ directly or through one test helper (a Catch2 case by its title). A change no re
 but a test calls goes under `direct_tested`, not `unmapped`. A Catch2 case whose line doxygen
 misplaces by more than three lines keeps its macro name rather than borrow a neighbour's title.
 
+In C++ a constructor's callers are the places that construct its class. Those are: a member
+initialiser list entry (by the field's declared type, a declared base, or the class itself), a
+local declaration (`T x(..)`, `T x{..}`, `T x;`), a temporary (`T(..)`, `T{..}`), `new T(..)`,
+`std::make_unique<T>` / `make_shared<T>`, and each constructor of a class whose by-value field
+its init list leaves to default construction. A destructor has no caller edge, because it runs
+at scope exit or with its owner. A changed destructor that reaches no requirement is unmapped
+as `destroyed implicitly (scope or owner)`, not `no @req caller`.
+
 ## Migrating from doxygen-guard
 
 1. Change the hook's `repo:` and `rev:` lines to point here, and the id from

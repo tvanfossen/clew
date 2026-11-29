@@ -428,3 +428,79 @@ def test_direct_tests_name_catch2_cases_by_title_and_see_past_a_helper(tmp_path:
         t.name for t in reach.direct_tests(ChangedFunction(name="clamp", file_path="src/util.cpp"))
     ]
     assert names == ["clamps negatives", "through the rig"], names
+
+
+CTOR_SRC = """/// @brief Counts tokens.
+class TokenCounter {
+public:
+    /// @brief Make one.
+    /// @version 1.0
+    /// @utility
+    explicit TokenCounter(int max_tokens) : max_(max_tokens) {}
+    /// @brief Not copyable: a deleted constructor is never a call target.
+    /// @version 1.0
+    /// @utility
+    TokenCounter(const TokenCounter&) = delete;
+    /// @brief Release it.
+    /// @version 1.0
+    /// @utility
+    ~TokenCounter() {}
+private:
+    int max_;
+};
+
+/// @brief The engine.
+class Engine {
+public:
+    /// @brief Build the engine.
+    /// @version 1.0
+    /// @req REQ-A-001
+    explicit Engine(int n) : counter_(n) {}
+private:
+    TokenCounter counter_;
+};
+"""
+
+
+def test_a_constructor_called_from_an_init_list_reaches_the_callers_requirement(
+    tmp_path: Path,
+) -> None:
+    """clew#79 (entropic: 12 of the 52 unmapped include/ functions were constructors). Engine's
+    constructor (REQ-A-001) constructs its field `counter_` in its init list, so a change to
+    TokenCounter's constructor reaches REQ-A-001 via Engine. Through the real pipeline: doxygen
+    supplies the field's declared type, tree-sitter the init-list entry.
+
+    The deleted copy constructor (found measuring #79 on entropic: AuditLogger's
+    `AuditLogger(const AuditLogger&) = delete` made every construction fuzzy, which the walk does
+    not follow) must not dilute the real constructor into a fuzzy pair.
+
+    @brief An init-list construction is a caller.
+    """
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "engine.h").write_text(CTOR_SRC)
+    reach = Reach(_db(tmp_path, repo))
+    assert reach.via(ChangedFunction(name="TokenCounter", file_path="src/engine.h")) == [
+        ("REQ-A-001", ["Engine"])
+    ]
+
+
+def test_a_changed_destructor_is_unmapped_as_destroyed_implicitly(tmp_path: Path) -> None:
+    """clew#79, owner Q/A 2026-11-29: a destructor runs at scope exit or with its owner, so it
+    gets no edge; the report says so instead of "no @req caller", which sends a reviewer
+    looking for an edge that was never going to exist.
+
+    @brief Destructor reason.
+    """
+    from clew.guard.reach import DESTROYED_IMPLICITLY
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "engine.h").write_text(CTOR_SRC)
+    reach = Reach(_db(tmp_path, repo))
+    _, extras = build_report(
+        [ChangedFunction(name="~TokenCounter", file_path="src/engine.h")], {}, reach=reach
+    )
+    assert extras.unmapped == [
+        {"name": "~TokenCounter", "file": "src/engine.h", "reason": DESTROYED_IMPLICITLY}
+    ]

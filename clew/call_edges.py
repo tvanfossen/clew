@@ -57,6 +57,17 @@ from pathlib import Path
 from typing import Any
 
 from ._common import logger
+from .construction import (
+    CPP_EVIDENCE,
+    FIELD_SITE,
+    bare_construction,
+    class_tail,
+    construction_sites,
+    constructor_qualifier,
+    field_types,
+    implicit_fields,
+    init_entry_class,
+)
 from .harvest import (
     Harvester,
     _ast_parse_one_file,
@@ -1694,7 +1705,8 @@ def _sole_child(node: Any) -> Any:
 ## v11: passes the `jsx` source tag to the JS/TS harvester, so a component rendered in
 ## JSX becomes a call edge rather than a component with no inbound edge at all.
 ## v12 (round 5): a member call on a typed local or parameter carries `Type::method` (agent C's W1).
-## @version 12
+## v13: #79: C++ declarations, new T, T{..} and init-list entries are construction sites
+## @version 13
 ## @utility
 def _ast_harvest_calls(tree: Any, src_bytes: bytes) -> list[list[Any]]:
     """Walk the parse tree iteratively, recording every direct call's callee
@@ -1733,10 +1745,16 @@ def _ast_harvest_calls(tree: Any, src_bytes: bytes) -> list[list[Any]]:
             tree, src_bytes, SOURCE_AST, SOURCE_AST_MEMBER, SOURCE_BINDING, jsx=SOURCE_JSX
         )
     sites: list[list[Any]] = []
+    ## #79: declarations, `new T`, `T{..}` and init-list entries construct a class, in C++ only
+    ## (`CPP_EVIDENCE`); they are appended after the walk once the tree has shown it is C++.
+    built: list[list[Any]] = []
+    cpp = False
     stack = [tree.root_node]
     while stack:
         node = stack.pop()
         stack.extend(node.children)
+        cpp = cpp or node.type in CPP_EVIDENCE
+        built.extend(construction_sites(node, src_bytes))
         if node.type != "call_expression":
             continue
         raw_callee = node.child_by_field_name("function")
@@ -1792,7 +1810,7 @@ def _ast_harvest_calls(tree: Any, src_bytes: bytes) -> list[list[Any]]:
                 bool(constructed),
             ]
         )
-    return sites
+    return sites + built if cpp else sites
 
 
 ## The standard-library factories that construct a T named in their template argument. Kept
@@ -1837,22 +1855,39 @@ def _construction_type(callee_name: str, raw_callee: Any, src_bytes: bytes) -> s
     return src_bytes[first.start_byte : first.end_byte].decode("utf-8", errors="replace")
 
 
-## @brief The unqualified class name inside a written type, which is what `memberdef.name` holds.
-## @param text A type as the call site wrote it, e.g. 'std::vector<int>'.
-## @return The bare class name, e.g. 'vector'.
-## @version 1
-## @utility
-def _class_tail(text: str) -> str:
-    """TEMPLATE ARGUMENTS ARE CUT BEFORE THE NAMESPACE TAIL IS TAKEN, and the order matters:
-    `std::vector<int>` split on `::` last would yield `vector<int>`, and split on `<` last would
-    reach into the argument and yield `int`. Cutting at the first `<` leaves `std::vector`, whose
-    tail is the class.
+## One definition, shared with the construction forms (#79).
+_class_tail = class_tail
 
-    @brief Reduce a written type to its bare class name.
-    @return The class name, possibly ''.
-    @version 1
+
+## @brief The candidate map without the functions C++ forbids calling (`= delete`).
+## @param conn Open connection to the database being built.
+## @param name_to_rowids name → candidate rowids.
+## @return The same map, deleted functions removed (a name left with none is dropped).
+## @version 1
+## @req REQ-DDB-PIPE-003
+def _without_deleted(
+    conn: sqlite3.Connection, name_to_rowids: dict[str, list[int]]
+) -> dict[str, list[int]]:
+    """A CALL TO A DELETED FUNCTION DOES NOT COMPILE, so no edge to one is ever true. doxygen
+    records the `=delete` in `argsstring`; an index without the column is returned unchanged.
+
+    @brief Drop deleted functions from the candidates.
+    @return Map.
     """
-    return text.split("<", 1)[0].strip().rsplit("::", 1)[-1].strip()
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(memberdef)")}
+    if "argsstring" not in columns:
+        return name_to_rowids
+    deleted = {
+        int(r)
+        for (r,) in conn.execute(
+            "SELECT rowid FROM memberdef WHERE kind = 'function' "
+            "AND REPLACE(COALESCE(argsstring, ''), ' ', '') LIKE '%=delete'"
+        )
+    }
+    if not deleted:
+        return name_to_rowids
+    kept = {n: [r for r in rs if r not in deleted] for n, rs in name_to_rowids.items()}
+    return {n: rs for n, rs in kept.items() if rs}
 
 
 ## @brief The trailing member name of a member call's receiver.
@@ -2125,7 +2160,8 @@ class _CallSiteHarvester(Harvester):
     ## 16 (agent C's W6): a JS/TS `super.m()` is qualified by the enclosing class's first base.
     ## 17 (2.0.0, R5-CORE D1): a Python method's receiver is its first parameter, so
     ##    `this.helper()` is class-qualified; a payload cached at 16 carries it as a receiver.
-    stage_version = 17
+    ## 18 (#79): C++ declarations, `new T`, `T{..}` and init-list entries are construction sites.
+    stage_version = 18
     label = "tree-sitter"
 
     ## @brief Harvest one file's call sites.
@@ -2329,7 +2365,8 @@ def _file_of(file_funcs: dict, rel_of: dict) -> dict[int, str]:
 ## (`caller_file`, `file_of`).
 ## v7 (agent C's W5): `py_roots` — absolute modules resolve on import roots only.
 ## v8 (W8): passes `file_of` to each call's resolution.
-## @version 8
+## v9: #79: init-list entries and bare T(args) resolve as constructions; implicit field construction per constructor
+## @version 9
 ## @utility
 def _fold_call_payload(
     payload: list[list[Any]],
@@ -2349,6 +2386,7 @@ def _fold_call_payload(
     caller_file: str = "",
     file_of: dict[int, str] | None = None,
     py_roots: tuple[frozenset[str], frozenset[str]] | None = None,
+    fields_of: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """Map each harvested call line back to its enclosing function's rowid and
     the callee name to candidate rowids — the rowid-dependent half of Layer 3,
@@ -2361,6 +2399,14 @@ def _fold_call_payload(
     @brief Fold a cached call-site payload into call edges.
     @version 6
     """
+    construction_maps = (
+        name_to_rowids,
+        definition_of or {},
+        scope_of or {},
+        fields_of or {},
+        bases_of or {},
+    )
+    named_in_init: dict[int, set[str]] = {}
     for site in payload:
         callee_name, call_line = site[0], site[1]
         source = site[2] if len(site) > 2 else SOURCE_AST
@@ -2377,6 +2423,16 @@ def _fold_call_payload(
         module = str(site[8]) if len(site) > 8 and site[8] else ""
         caller_rowid = _ast_caller_at_line(funcs_in_file, call_line)
         if caller_rowid is None:
+            continue
+        ## #79: an init-list entry, or a bare `T(args)` naming a class, is a construction.
+        callee_name, qualified, construction = _as_construction(
+            site,
+            (callee_name, qualified, construction, source),
+            caller_rowid,
+            named_in_init,
+            construction_maps,
+        )
+        if not callee_name:
             continue
         target = _via_module(
             module, caller_file, name_to_rowids.get(callee_name, []), file_of, py_roots
@@ -2407,6 +2463,93 @@ def _fold_call_payload(
             one_function=one_function,
             file_of=file_of,
         )
+    for caller_rowid, written in _implicit_constructions(
+        funcs_in_file, named_in_init, construction_maps
+    ):
+        _ast_record_call_edge(
+            caller_rowid,
+            class_tail(written),
+            name_to_rowids,
+            edges_resolved,
+            edges_fuzzy,
+            SOURCE_AST,
+            qualified=constructor_qualifier(written),
+            definition_of=definition_of,
+            construction=True,
+            unresolved=unresolved,
+        )
+
+
+## @brief Rewrite one harvested site as a construction when it is one (#79).
+## @param site The harvested site.
+## @param parts (callee_name, qualified, construction, source) as read from it.
+## @param caller_rowid The enclosing function.
+## @param named_in_init Mutated: caller rowid → the init-list names it gives.
+## @param maps (name_to_rowids, definition_of, scope_of, fields_of, bases_of).
+## @return (callee_name, qualified, construction); callee '' when the site resolves nothing.
+## @version 1
+## @req REQ-DDB-PIPE-003
+def _as_construction(
+    site: list[Any],
+    parts: tuple[str, str, bool, str],
+    caller_rowid: int,
+    named_in_init: dict[int, set[str]],
+    maps: tuple,
+) -> tuple[str, str, bool]:
+    """AN INIT-LIST ENTRY names a field, a base or the class itself; its class comes from the
+    constructor's own scope (`init_entry_class`). A BARE CALL whose every candidate is a
+    constructor of the named class is a temporary. Anything else passes through unchanged.
+
+    @brief Construction rewrite.
+    @return Parts.
+    """
+    callee_name, qualified, construction, source = parts
+    name_to_rowids, definition_of, scope_of, fields_of, bases_of = maps
+    if len(site) > 9 and site[9] == FIELD_SITE:
+        named_in_init.setdefault(caller_rowid, set()).add(callee_name)
+        written = init_entry_class(callee_name, scope_of.get(caller_rowid, ""), fields_of, bases_of)
+        return (
+            (class_tail(written), constructor_qualifier(written), True)
+            if written
+            else ("", "", False)
+        )
+    if not construction and not qualified and source == SOURCE_AST:
+        temporary = bare_construction(
+            callee_name, name_to_rowids.get(callee_name, []), definition_of
+        )
+        if temporary:
+            return callee_name, temporary, True
+    return callee_name, qualified, construction
+
+
+## @brief The default constructions each constructor in a file performs implicitly (#79).
+## @param funcs_in_file (rowid, name, start, end) of the file's functions.
+## @param named_in_init caller rowid → names its init list gives.
+## @param maps (name_to_rowids, definition_of, scope_of, fields_of, bases_of).
+## @return (constructor rowid, written field type) pairs.
+## @version 1
+## @req REQ-DDB-PIPE-003
+def _implicit_constructions(
+    funcs_in_file: list[tuple[int, str, int, int]],
+    named_in_init: dict[int, set[str]],
+    maps: tuple,
+) -> list[tuple[int, str]]:
+    """A CONSTRUCTOR is a function whose name is its scope's tail (`AgentEngine` in
+    `entropic::AgentEngine`); a destructor's `~` keeps it out.
+
+    @brief Implicit field constructions.
+    @return Pairs.
+    """
+    _, _, scope_of, fields_of, _ = maps
+    pairs = []
+    for rowid, name, _start, _end in funcs_in_file:
+        owner = scope_of.get(rowid, "")
+        if owner and name == class_tail(owner):
+            pairs.extend(
+                (rowid, w)
+                for w in implicit_fields(owner, named_in_init.get(rowid, set()), fields_of)
+            )
+    return pairs
 
 
 ## @brief Class membership and inheritance, for telling a dispatch family from a shared name.
@@ -2756,7 +2899,8 @@ _FOLD_STAGE = "ast_fold"
 ## 7 (round 5): package aliases resolve inside a root-anchored package (`_via_module` v3).
 ## 8 (agent C's W1/W4): local receivers carry no member type; ownership needs the module.
 ## 9 (W8): a dotted-key collision prefers the caller's own file.
-_FOLD_STAGE_VERSION = 9
+## 10 (#79): construction forms (init lists, temporaries, implicit field construction).
+_FOLD_STAGE_VERSION = 10
 
 
 ## @brief Digest of every INDEX-WIDE input the fold reads, so a change to any invalidates all.
@@ -2767,7 +2911,8 @@ _FOLD_STAGE_VERSION = 9
 ## @param argc_of Rowid to parameter count.
 ## @param one_function Candidate sets that name one function.
 ## @return Hex digest over all of them.
-## @version 2
+## v3: #79: covers the field-type map
+## @version 3
 ## @utility
 def _resolution_digest(
     name_to_rowids: dict,
@@ -2779,6 +2924,7 @@ def _resolution_digest(
     class_scopes: frozenset | None = None,
     implementors: dict | None = None,
     one_function: dict | None = None,
+    fields_of: dict | None = None,
 ) -> str:
     """THE PAYLOAD SHA IS NOT ENOUGH, and this digest is the whole reason caching a fold is
     safe. Resolution reads the WHOLE index: one edited file can add an overload to a candidate
@@ -2815,6 +2961,8 @@ def _resolution_digest(
         ("classes", {s: 1 for s in (class_scopes or ())}),
         ("implementors", implementors or {}),
         ("one_function", one_function or {}),
+        ## #79: a field's declared type decides what an init list constructs.
+        ("fields", fields_of or {}),
     ):
         hasher.update(label.encode("utf-8"))
         for key in sorted(mapping, key=repr):
@@ -2882,7 +3030,8 @@ def _extend_from_cache(
 ## Version 6: passes each file's path and the rowid → file map (module-alias resolution); both
 ## are folded into the cache key.
 ## v7 (round 5): passes the Python import roots and digests them (agent C's W5).
-## @version 7
+## v8: #79: passes the field-type map to the fold
+## @version 8
 ## @utility
 def _fold_all_files(harvested: list, maps: dict, context: tuple) -> tuple[list, list, list]:
     """gh#34. THE 59%. Measured on a 6.8 GB repository refreshing after one touched file: the
@@ -2924,6 +3073,7 @@ def _fold_all_files(harvested: list, maps: dict, context: tuple) -> tuple[list, 
         maps.get("class_scopes", frozenset()),
         maps.get("implementors", {}),
         maps.get("one_function"),
+        maps.get("fields_of"),
     )
     rel_of = _rel_paths(conn)
     file_of = _file_of(maps["file_funcs"], rel_of)
@@ -2970,6 +3120,7 @@ def _fold_all_files(harvested: list, maps: dict, context: tuple) -> tuple[list, 
             caller_file=rel,
             file_of=file_of,
             py_roots=py_roots,
+            fields_of=maps.get("fields_of"),
         )
         if cache is not None and sha:
             cache.extract_put(
@@ -3012,7 +3163,9 @@ def _fold_all_files(harvested: list, maps: dict, context: tuple) -> tuple[list, 
 ## @param cache Optional incremental index cache; None disables caching.
 ## Version 18: merges PR #59 — `one_function` (a bare call naming one decl/def pair).
 ## Version 19 (round 5, owner-approved): ends with `veto_unimportable_doxygen_python`.
-## @version 19
+## v20: #79: builds the field-type map
+## v21: #79: deleted functions are not call targets
+## @version 21
 ## @req REQ-DDB-PIPE-003
 def import_ast_call_edges(
     db_path: Path,
@@ -3036,6 +3189,9 @@ def import_ast_call_edges(
     """
     conn = sqlite3.connect(str(db_path))
     name_to_rowids, file_funcs = _build_function_indexes(conn)
+    ## #79: a deleted function is never a call target (measured on entropic 0e16557: 112 deleted
+    ## functions, and every construction of a class with a deleted copy constructor went fuzzy).
+    name_to_rowids = _without_deleted(conn, name_to_rowids)
     ## THE RECEIVER-TYPE MAPS (#482). Built once per build, from rows doxygen already
     ## wrote: `memberdef.type` for member variables, and `scope` plus parameter count for
     ## the functions a call might land on. Nothing is inferred — the receiver's class is a
@@ -3084,6 +3240,7 @@ def import_ast_call_edges(
             "one_function": _one_function_targets(
                 name_to_rowids, identity_of, body_of, homes=homes
             ),
+            "fields_of": field_types(conn),
         },
         (conn, repo_root, cache),
     )

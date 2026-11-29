@@ -35,6 +35,9 @@ NO_INDEX = "no index to walk callers"
 NO_CALLER = f"no @req caller within {VIA_DEPTH} calls"
 ## Test code implements no requirement, so it is not walked (found running entropic's v2.14.6).
 TEST_CODE = "test code"
+## A destructor runs at scope exit or with its owner: no call edge names it (clew#79, owner Q/A
+## 2026-11-29), so "no @req caller" would send a reviewer looking for an edge that cannot exist.
+DESTROYED_IMPLICITLY = "destroyed implicitly (scope or owner)"
 ## How far doxygen's line for a Catch2 case macro may sit from the macro's own line.
 _CASE_SLACK = 3
 ## The languages whose test files hold Catch2 cases.
