@@ -127,6 +127,7 @@ wiki:
     docs/OVERVIEW.md: explanation
     docs/CORE_HYPOTHESIS.md: explanation
     docs/DESIGN.md: explanation
+    docs/ROADMAP.md: explanation
     SECURITY.md: reference
     docs/SECURITY.md: reference
     AGENTS.md: agents

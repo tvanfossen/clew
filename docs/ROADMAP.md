@@ -1,0 +1,128 @@
+# Roadmap
+
+The plan for clew's next releases. **This file is the source of truth**, and GitHub milestones
+mirror it: each section below is a milestone, and each row is an issue in that milestone.
+`scripts/roadmap_sync.py` reports any drift between the two (it is read-only, and needs `gh`):
+
+```bash
+.venv/bin/python scripts/roadmap_sync.py
+```
+
+Ruled by the owner on 2026-11-29. The whole line stays within 2.x, with a major release only where
+one is unavoidable. 3.0.0 is the regrade release, named so by the owner.
+
+## How an item moves
+
+| status | meaning | who moves it |
+|---|---|---|
+| `planned` | on the roadmap, nobody working on it | — |
+| `proposed` | `docs/proposals/<issue>-<slug>.md` written, waiting for the owner | the implementer |
+| `approved` | the owner accepted the proposal; work may start (RED test first) | the owner |
+| `landed` | committed and gate-green; the issue closes when its release ships | the implementer |
+| `withdrawn` | dropped, with the reason in the proposal or issue | the owner |
+
+1. **No code before an approved proposal.** The proposal says what changes, how it is measured,
+   and what it does NOT do. See [proposals/README.md](proposals/README.md).
+2. **One row per issue.** An item without an issue gets one before it gets a row.
+3. **A release closes its milestone.** Every row is `landed` or `withdrawn`, the issues are
+   closed with a link to the release, and `roadmap_sync.py` reports no drift.
+4. **New scope enters as a row**, under the milestone the owner picks, never directly into a
+   release branch.
+
+## v2.4.0 — Correctness and OKLCH theming
+
+Two of these are silent corruption of the index, which every later release builds on, so this
+milestone comes first.
+
+| issue | item | status | proposal |
+|---|---|---|---|
+| #77 | concurrent builds can exit 0 and leave a near-empty index. Fixed in 2.0.0 by c13b3636 (the build lock owns the shared cache), with regression tests; still to verify under load before closing | planned | — |
+| #78 | a full build over an existing index differs from a fresh full build | planned | — |
+| #79 | call edges to constructors: init lists, local declarations, temporaries, `new T`, implicit default construction of fields; destructors get a reason only | approved | [79](proposals/79-constructor-call-edges.md) |
+| #80 | guard impact: name why an exported function has no caller (declared here, defined outside; public entry point via `extern "C"` or `wiki.api`); rows stay unmapped | approved | [80](proposals/80-external-entry-reasons.md) |
+| #81 | `.tcc` / `.cu` / `.ino` as C++ | planned | — |
+| #82 | thread lifecycle for Rust and Win32 | planned | — |
+| #83 | a script reader for code generators (Perl first) | planned | — |
+| #84 | source listing on public-API pages (PAPI gap 4) | planned | — |
+| #73 | OKLCH theming: core colours plus contrast targets, roles and `*_bg` tints derived, explicit tokens still win; WCAG guaranteed and APCA reported; modelled on greenwood-clock's `ui_theme` (closes #73) | approved | [73](proposals/73-oklch-theming.md) |
+
+## v2.5.0 — Shared host (additive)
+
+| issue | item | status | proposal |
+|---|---|---|---|
+| #71 | (repository, revision) targets with dedup; transport beyond loopback with per-repository access control; index lifecycle on the host; freshness contract (each reply names its revision). Builds on the 2.3 daemon | planned | — |
+
+## v2.6.0 — Declared cross-system flows
+
+| issue | item | status | proposal |
+|---|---|---|---|
+| #72 | items 1-3: `*.flow.yaml` with system/actor lanes and `migrate-puml`; steps linked through bus tags with a `@context` discriminator; unresolved steps measured, plus a ratchet in `clew wiki check`; a guard rule that functions crossing a bus carry the tag | planned | — |
+
+## v2.7.0 — Variants, audiences, product tables
+
+| issue | item | status | proposal |
+|---|---|---|---|
+| #85 | #72 items 4-7 and 9: `--variant`; audiences that drop sections, plus internal-only prose; `requirements.master`; `wiki.sphinx.extensions`; Ceedling per-test coverage | planned | — |
+| #68 | item 4: export to an issue tracker as a sync target (items 1-3 landed in 2.x) | planned | — |
+
+## v2.8.0 — Guard profiles
+
+| issue | item | status | proposal |
+|---|---|---|---|
+| #69 | per-path profiles (`guard.validate.paths`); a kernel-doc profile in the guard (index support since 2.0); patch-header validation; how a patch hunk changes the set of documented functions without a working-tree checkout (item 4) | planned | — |
+
+## v2.9.0 — Reserved: grid fixes
+
+ONE grid is planned, run on 2.8. This milestone is used only IF that grid finds something that
+must be fixed before 3.0.0, and a second grid then measures the fixed code. Rows enter only from
+the #88 audit's findings. If it stays empty, the line goes straight from 2.8 to 3.0.0.
+
+| issue | item | status | proposal |
+|---|---|---|---|
+
+## v3.0.0 — Regrade
+
+An extended acceptance grid, run on the shared host after 2.8.0, with every question below its
+target audited. The method follows [acceptance/DESIGN.md](../acceptance/DESIGN.md): the arms'
+briefs differ only in the tool sentence, both the judge and the graded model are pinned to dated
+ids (`acceptance/modelpin.py`), figures are reported per repository at the hypothesis level, cost
+is counted in tokens, and nothing is reported as a verdict.
+
+| issue | item | status | proposal |
+|---|---|---|---|
+| #86 | pre-registration: Sonnet and Haiku as graded models; self's MCP pinned to the graded commit; about a week of wall clock, with N fitted to it from a measured throughput dry run and recorded before generation | planned | — |
+| #87 | local-model arms, each with and without clew on the same model and driver: llama-server and entropic's engine (coordinated with that session, or sumac). Limited by time, not tokens. A stretch goal, feasibility spike first | planned | — |
+| #88 | audit of every question below its target hypothesis value: question construction, the answer as executed, the judge's grading | planned | — |
+
+Release criteria (owner, 2026-11-29). Each is measured and reported as a figure, and the owner
+decides; there are no invented pass bands.
+
+| criterion | measured by |
+|---|---|
+| no heavy CPU load from stale processes across repositories | cpu-s over an idle window with several sessions on several repositories (the 2.3 quiet-bench method) |
+| updates cleanly, quickly, efficiently | `refresh_bench` fast and full tiers on 4 repositories; upgrade from a 2.x index or daemon with no manual step |
+| indexes efficiently | full and cold build time and peak RSS on 4 repositories |
+| excellent grid figures with Sonnet and Haiku | per repository, at the hypothesis level, in tokens |
+| stretch: local models | each local model with and without clew, on entropic and/or llama-server (ideally both) |
+
+Order of work for 3.0.0:
+1. Pre-registration.
+2. Feasibility spike for the local arms. Can a local endpoint drive the agent's tool use with the
+   same tool set as the cloud arms?
+3. Throughput dry run, which fixes N.
+4. Generation.
+5. Grading, with repair passes across usage windows until judge errors are under 2%.
+6. The audit.
+7. The report.
+
+The 2.0.0 grid, for scale: 315 answers were generated in about 14 hours, and judging needed four
+repair passes, from 90.50% judge errors down to 0.00%, because the usage windows ran out.
+
+## Released
+
+| version | headline |
+|---|---|
+| 2.3.0 | one shared MCP daemon per machine behind a thin per-session proxy; LSP-style quiet refresh; impact follows overrides, shared keys and function pointers in struct fields |
+| 2.2.0 | test flowchart with declared failure modes; submodule gitlinks in impact (#75); the declaration gap (#76) |
+| 2.1.0 | wiki comment tool; #72/#73 small items; CMake variables; thread lifecycle; Catch2 cases (#74) |
+| 2.0.0 | config reshape, guard centralisation, wiki round 5, acceptance grid |
