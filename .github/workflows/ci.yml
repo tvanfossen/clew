@@ -28,7 +28,11 @@ jobs:
     # 20 minutes is roughly 4x the observed full-matrix run (~2m of pytest plus setup) with
     # room for a cold pre-commit cache, so a legitimately slow leg still passes and a wedged
     # one fails inside a coffee break. Raise it if the suite grows, do not remove it.
-    timeout-minutes: 20
+    #
+    # RAISED TO 30 (2.4.0, owner Q/A 2026-11-30): the suite grew. The 2.4.0 release run was
+    # cancelled when pre-commit (py3.10) reached 20 minutes with no test failed; py3.11 took 19m18s
+    # and py3.12 14m12s. The wiki job already has 30.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
