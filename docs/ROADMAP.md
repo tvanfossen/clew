@@ -37,13 +37,13 @@ milestone comes first.
 | issue | item | status | proposal |
 |---|---|---|---|
 | #77 | concurrent builds can exit 0 and leave a near-empty index. Fixed in 2.0.0 by c13b3636 (the build lock owns the shared cache); 18 of 18 runs of the regression tests passed under gate load on 2026-11-29, so the issue is closed | landed | — |
-| #78 | a full build over an existing index differs from a fresh full build: (1) the splice's parameter fallback ignores NULL defnames, landed; (2) Python parameters recovered from the parse where doxygen's disagree; (3) outbound references, to be measured | approved | [78](proposals/78-splice-invariance.md) |
+| #78 | a full build over an existing index differs from a fresh full build: (1) the splice's parameter fallback ignores NULL defnames; (2) Python parameters from the parse where doxygen's disagree; (3) references to namespaces and classes join the splice subset. The repro now gives 0 divergences | landed | [78](proposals/78-splice-invariance.md) |
 | #79 | call edges to constructors: init lists, local declarations, temporaries, `new T`, implicit default construction of fields; destructors get a reason only; deleted functions are never call targets | landed | [79](proposals/79-constructor-call-edges.md) |
 | #80 | guard impact: name why an exported function has no caller (declared here, defined outside; public entry point via `extern "C"` or `wiki.api`); rows stay unmapped | landed | [80](proposals/80-external-entry-reasons.md) |
 | #81 | `.tcc` / `.ino` / `.cu` / `.cuh` as C++, on by default; CUDA launches and qualifiers masked to equal-length spaces | landed | [81](proposals/81-cpp-dialect-suffixes.md) |
-| #82 | thread lifecycle for Rust and Win32 | planned | — |
+| #82 | thread lifecycle for Rust (`value` receivers, dropped handles detach, scoped threads join) and Win32 (WaitFor* joins, CloseHandle alone and `_beginthread` detach) | approved | [82](proposals/82-thread-lifecycle-rust-win32.md) |
 | #83 | a script reader for code generators (Perl first) | planned | — |
-| #84 | source listing on public-API pages (PAPI gap 4) | planned | — |
+| #84 | a source listing per file (PAPI gap 4): line anchors, declaration lines linked to their entries and entries back; `wiki.source_listing: api` by default | approved | [84](proposals/84-source-listing.md) |
 | #73 | OKLCH theming: core colours plus contrast targets, roles and `*_bg` tints derived, explicit tokens still win; WCAG guaranteed and APCA reported; modelled on greenwood-clock's `ui_theme` (closes #73) | approved | [73](proposals/73-oklch-theming.md) |
 
 ## v2.5.0 — Shared host (additive)
@@ -51,6 +51,7 @@ milestone comes first.
 | issue | item | status | proposal |
 |---|---|---|---|
 | #71 | (repository, revision) targets with dedup; transport beyond loopback with per-repository access control; index lifecycle on the host; freshness contract (each reply names its revision). Builds on the 2.3 daemon | planned | — |
+| #89 | the daemon counts its own use (requests, latency, reply bytes, errors per project and tool; refresh CPU per target), the field soak's primary data | planned | — |
 
 ## v2.6.0 — Declared cross-system flows
 
@@ -93,6 +94,7 @@ is counted in tokens, and nothing is reported as a verdict.
 | #86 | pre-registration: Sonnet and Haiku as graded models; self's MCP pinned to the graded commit; about a week of wall clock, with N fitted to it from a measured throughput dry run and recorded before generation | planned | — |
 | #87 | local-model arms, each with and without clew on the same model and driver: llama-server and entropic's engine (coordinated with that session, or sumac). Limited by time, not tokens. A stretch goal, feasibility spike first | planned | — |
 | #88 | audit of every question below its target hypothesis value: question construction, the answer as executed, the judge's grading | planned | — |
+| #90 | live multi-session field soak on the release candidate (telemetry, never hypothesis figures): idle, moderate, heavy, cool-down; per session a real task run by Haiku with clew only, Haiku blended and Sonnet with shell only, each in its own worktree; one templated, sha-stamped document per session; self-judged notes plus a pinned judge | planned | — |
 
 Release criteria (owner, 2026-11-29). Each is measured and reported as a figure, and the owner
 decides; there are no invented pass bands.
@@ -113,7 +115,8 @@ Order of work for 3.0.0:
 4. Generation.
 5. Grading, with repair passes across usage windows until judge errors are under 2%.
 6. The audit.
-7. The report.
+7. The field soak (#90), after the grid.
+8. The report.
 
 The 2.0.0 grid, for scale: 315 answers were generated in about 14 hours, and judging needed four
 repair passes, from 90.50% judge errors down to 0.00%, because the usage windows ran out.

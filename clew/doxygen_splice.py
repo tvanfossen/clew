@@ -173,6 +173,14 @@ _CLOSURE_EDGES = (
     "JOIN memberdef mo ON mo.rowid = r.memberdef_rowid "
     "JOIN memberdef mb ON mb.rowid = r.reimplemented_rowid "
     "JOIN path src ON src.rowid = mo.file_id JOIN path tgt ON tgt.rowid = mb.file_id",
+    ## clew#78 part 3 (2.4): a reference to a COMPOUND (a namespace, a class). Joining both ends
+    ## to memberdef left these out, so after a rebuild over an existing index clew lost the 10
+    ## xrefs from `clew/vocabulary.py`'s variables to namespaces in other files. Measured cost,
+    ## full-tier refresh after a comment edit, median of 3: self -1.1%, mbedtls +1.1%, entropic
+    ## +4.4%, mattermost +6.6% (owner Q/A 2026-11-29: adopt).
+    "SELECT src.name, tgt.name FROM xrefs x "
+    "JOIN memberdef ms ON ms.rowid = x.src_rowid JOIN compounddef ct ON ct.rowid = x.dst_rowid "
+    "JOIN path src ON src.rowid = ms.file_id JOIN path tgt ON tgt.rowid = ct.file_id",
 )
 
 
@@ -183,7 +191,8 @@ _CLOSURE_EDGES = (
 # @param repo_root Absolute repository root.
 # @return Repo-relative paths to feed doxygen: the changed set plus both closure directions.
 # v2: inheritance and overrides are closure edges too (entropic, 2.0.0)
-# @version 2
+# v3: references to compounds (namespaces, classes) are closure edges too (clew#78)
+# @version 3
 # @req REQ-DDB-INDEX-002
 def xref_closure(master_db: Path, changed: set[str], repo_root: Path) -> set[str]:
     """BOTH DIRECTIONS, and the asymmetry is the whole point. A subset run can only emit an

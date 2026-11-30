@@ -1,6 +1,6 @@
 # #78 A full build over an existing index differs from a fresh full build
 
-status: approved (owner Q/A 2026-11-29)
+status: landed (2.4)
 milestone: v2.4.0
 
 ## Problem
@@ -75,5 +75,9 @@ The splice-generation ceiling.
   are removed. On clew: 861 functions rewritten. repro78 D vs B: `memberdef_param` and `param`
   are equal. Call edges on all 4 repositories: 0 lost, 0 gained. The fast tier leaves these rows
   under `doxygen_signatures` (named stale until a full refresh), as it did doxygen's.
-- **Part 3:** pending measurement. The 10 xrefs run to NAMESPACES (compounddef rows), and
-  `_CLOSURE_EDGES` joins both xref ends to memberdef, so their files never enter the subset.
+- **Part 3:** the 10 xrefs ran to NAMESPACES (compounddef rows), and `_CLOSURE_EDGES` joined
+  both xref ends to memberdef, so their files never entered the subset. One more closure edge
+  (an xref to a compounddef) fixes it. Measured cost, full-tier refresh after a comment edit,
+  median of 3, one run each: self -1.1%, mbedtls +1.1%, entropic +4.4%, mattermost +6.6%. The
+  owner adopted it (Q/A 2026-11-29). repro78 with all three parts: 0 divergences, rebuilt
+  against fresh, over the whole database.
