@@ -793,7 +793,8 @@ def _insert_xrefs(
 # @param ctx Path caches for both databases plus the repo root.
 # @param report Accumulating counts.
 # @return None.
-# @version 2
+# v3: the (type, defname) fallback is exact and skips a NULL defname (clew#78)
+# @version 3
 # @utility
 def _insert_params(
     work: sqlite3.Connection,
@@ -845,7 +846,12 @@ def _insert_params(
     ## behaviour and the same graceful degradation the rest of this module gives a database
     ## that predates a column.
     key = [c for c in ("type", "defname") if c in columns]
-    key_where = " AND ".join(f"COALESCE({c},'') = COALESCE(?,'')" for c in key)
+    ## EXACT, AND NEVER ON A NULL DEFNAME (clew#78, 2.4). SQLite treats NULLs as distinct in a
+    ## unique index, so a row whose `defname` is NULL (every Python parameter: clew's own raw
+    ## doxygen db holds 2,363 param rows and 514 distinct (type, defname) pairs) can never
+    ## collide. The COALESCE this used made every NULL-defname `str` match the first `str` row,
+    ## and a rebuild over an existing index read `check(self, column)` as `check(self, source)`.
+    key_where = " AND ".join(f"{c} = ?" for c in key)
     key_index = [columns.index(c) for c in key]
     for rel in sorted(changed):
         sub_file = ctx["sub_paths"].get(rel)
@@ -874,7 +880,7 @@ def _insert_params(
                 f"SELECT rowid FROM param WHERE {where} LIMIT 1",
                 values,  # noqa: S608
             ).fetchone()
-            if existing is None and key:
+            if existing is None and key and all(values[i] is not None for i in key_index):
                 ## The row doxygen's unique index says this one IS, differing only in a column
                 ## the index does not key on — a parameter documented on the declaration and
                 ## not on the definition being the case that reaches here.
