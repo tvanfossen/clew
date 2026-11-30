@@ -219,13 +219,19 @@ class EvidenceInputs:
 
 
 ## @brief The site's theme (W13).
-## @version 1
+## v2: OKLCH base colours, dark base and contrast target (clew#73, 2.4)
+## @version 2
 @dataclass(frozen=True)
 class ThemeSpec:
     """@brief Sphinx theme name, palette overrides, extra CSS, logo, bundled fonts. @version 1"""
 
     name: str = "clew"
     palette: tuple[tuple[str, str], ...] = ()
+    ## clew#73 (2.4): OKLCH base colours, by word (surface, ink, accent, the four status words); the
+    ## whole palette is derived from them, then `palette`'s explicit tokens override.
+    base: tuple[tuple[str, tuple[float, float, float]], ...] = ()
+    base_dark: tuple[tuple[str, tuple[float, float, float]], ...] = ()
+    contrast: float | None = None
     css: tuple[str, ...] = ()
     logo: str | None = None
     fonts: bool = True
@@ -1145,7 +1151,8 @@ def _result(e: dict[str, Any]) -> tuple[str, str]:
 ## @param problems Accumulated problems; appended to.
 ## @return The spec.
 ## v2 (2.0.0): readable palette tokens mapped to the CSS names; old abbreviations refused.
-## @version 2
+## v3 (clew#73, 2.4): OKLCH base colours, `contrast` and `dark` in the palette.
+## @version 3
 ## @utility
 def _theme(raw: Any, problems: list[str]) -> ThemeSpec:
     """A PALETTE TOKEN THE THEME DOES NOT DEFINE is a problem: it would be a silent no-op.
@@ -1160,6 +1167,15 @@ def _theme(raw: Any, problems: list[str]) -> ThemeSpec:
     if not isinstance(palette, dict):
         problems.append("`wiki.theme.palette` must map a token to a colour")
         palette = {}
+    ## clew#73: a list is an OKLCH base colour, `contrast` the target, `dark` an explicit dark base.
+    palette = dict(palette)
+    contrast = _contrast(palette.pop("contrast", None), problems)
+    dark = palette.pop("dark", None) or {}
+    base = _bases(palette, "wiki.theme.palette", problems)
+    base_dark = _bases(
+        dict(dark) if isinstance(dark, dict) else {}, "wiki.theme.palette.dark", problems
+    )
+    palette = {k: v for k, v in palette.items() if not isinstance(v, list)}
     problems += [
         f"`wiki.theme.palette`: token {k!r} was renamed {_PALETTE_RENAMED[k]!r} in 2.0.0"
         if k in _PALETTE_RENAMED
@@ -1180,10 +1196,70 @@ def _theme(raw: Any, problems: list[str]) -> ThemeSpec:
             for k, v in palette.items()
             if k in PALETTE and not any(c in str(v) for c in ";{}<>")
         ),
+        base=base,
+        base_dark=base_dark,
+        contrast=contrast,
         css=(str(css),) if isinstance(css, str) else tuple(str(c) for c in css),
         logo=str(raw["logo"]) if raw.get("logo") else None,
         fonts=bool(raw.get("fonts", True)),
     )
+
+
+## The palette words that accept an OKLCH base colour (clew#73).
+BASE_WORDS = ("surface", "ink", "accent", "error", "warning", "success", "info")
+
+
+## @brief The OKLCH base colours a palette mapping declares (its list values).
+## @param palette The mapping (its non-list values are left alone).
+## @param where Its name, for a problem.
+## @param problems Appended to.
+## @return (word, (L, C, h)) pairs, in declaration order.
+## @version 1
+## @utility
+def _bases(palette: dict, where: str, problems: list[str]) -> tuple:
+    """A BASE IS [L, C, h]: L 0..1, C >= 0, h in degrees. A list on a word with no base colour, or
+    a malformed one, is refused by name rather than ignored.
+
+    @brief Base colours.
+    @return Pairs.
+    """
+    out = []
+    for word, value in palette.items():
+        if not isinstance(value, list):
+            continue
+        ok = (
+            word in BASE_WORDS
+            and len(value) == 3
+            and all(isinstance(v, (int, float)) for v in value)
+            and 0 <= value[0] <= 1
+            and value[1] >= 0
+        )
+        if not ok:
+            problems.append(
+                f"`{where}.{word}`: {value!r} is not an OKLCH base colour "
+                f"([L 0..1, C >= 0, h degrees] on one of {', '.join(BASE_WORDS)})"
+            )
+            continue
+        out.append((word, (float(value[0]), float(value[1]), float(value[2]) % 360)))
+    return tuple(out)
+
+
+## @brief The palette's contrast target.
+## @param value The declared value, or None.
+## @param problems Appended to.
+## @return The target, or None for the default.
+## @version 1
+## @utility
+def _contrast(value: Any, problems: list[str]) -> float | None:
+    """@brief Contrast target (WCAG ratio, 3..21). @return Float or None."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and 3 <= value <= 21:
+        return float(value)
+    problems.append(
+        f"`wiki.theme.palette.contrast`: {value!r} is not a WCAG ratio between 3 and 21"
+    )
+    return None
 
 
 ## @brief The declared issue tracker.

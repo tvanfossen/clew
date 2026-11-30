@@ -66,7 +66,8 @@ def sphinx_settings(spec: ThemeSpec, repo_root: Path, source: Path) -> dict[str,
 ## @param spec The theme declaration.
 ## @param static The source tree's `_static`.
 ## @return Stylesheets to link, in order.
-## @version 1
+## v2: clew#73: base-colour themes write a derived palette
+## @version 2
 ## @utility
 def _clew_assets(spec: ThemeSpec, static: Path) -> list[str]:
     """THE OVERRIDE SELECTOR MATCHES the dark scheme's, so a token a repository sets applies in
@@ -79,10 +80,64 @@ def _clew_assets(spec: ThemeSpec, static: Path) -> list[str]:
     if spec.fonts:
         shutil.copytree(THEMES / "fonts", static / "fonts", dirs_exist_ok=True)
         css.append("fonts/clew-fonts.css")
-    if spec.palette:
-        tokens = ";".join(f"--{k}:{v}" for k, v in spec.palette)
-        (static / "clew-theme.css").write_text(
-            f':root,:root:not([data-theme="light"]){{{tokens}}}\n', encoding="utf-8"
-        )
+    if spec.palette or spec.base:
+        (static / "clew-theme.css").write_text(_theme_css(spec), encoding="utf-8")
         css.append("clew-theme.css")
     return css
+
+
+## @brief The theme stylesheet: a derived palette (clew#73) and the explicit tokens over it.
+## @param spec The theme declaration.
+## @return CSS text.
+## @version 1
+## @req REQ-DDB-WIKI-003
+def _theme_css(spec: ThemeSpec) -> str:
+    """BASE COLOURS DERIVE BOTH MODES, in the default stylesheet's own structure: light in `:root`,
+    dark under `prefers-color-scheme` guarded by `:not([data-theme="light"])`. EXPLICIT TOKENS COME
+    LAST under the selector that matches both, so a token a repository sets still wins in either
+    scheme. The palette's warnings (a text pair under its floor, two status colours too close) are
+    logged, naming the pair.
+
+    @brief Theme CSS.
+    @return Str.
+    """
+    from .._common import logger
+    from .config import PALETTE
+    from .palette import DEFAULT_BASE, DEFAULT_CONTRAST, DEFAULT_STATUS, Base, palette
+
+    out = []
+    if spec.base:
+        given = dict(spec.base)
+        status = {w: given.get(w, c) for w, c in DEFAULT_STATUS.items()}
+        light = Base(
+            given.get("surface", DEFAULT_BASE["surface"]),
+            given.get("ink", DEFAULT_BASE["ink"]),
+            given.get("accent", DEFAULT_BASE["accent"]),
+            status,
+            spec.contrast or DEFAULT_CONTRAST,
+        )
+        dark = None
+        if spec.base_dark:
+            d = dict(spec.base_dark)
+            dark = Base(
+                d.get("surface", light.surface),
+                d.get("ink", light.ink),
+                d.get("accent", light.accent),
+                {w: d.get(w, c) for w, c in status.items()},
+                light.contrast,
+            )
+        hexes, _report, warnings = palette(light, dark)
+        for warning in warnings:
+            logger.warning("wiki theme: %s", warning)
+
+        def block(mode: str) -> str:
+            return ";".join(f"--{PALETTE[w]}:{v}" for w, v in hexes[mode].items())
+
+        out.append(f":root{{{block('light')}}}")
+        out.append(
+            f'@media (prefers-color-scheme:dark){{:root:not([data-theme="light"]){{{block("dark")}}}}}'
+        )
+    if spec.palette:
+        tokens = ";".join(f"--{k}:{v}" for k, v in spec.palette)
+        out.append(f':root,:root:not([data-theme="light"]){{{tokens}}}')
+    return "\n".join(out) + "\n"

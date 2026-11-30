@@ -416,9 +416,38 @@ The default theme is clew's own, in the sassafras-class look, with Manrope, News
 JetBrains Mono bundled under the SIL Open Font License. Palette tokens: `surface paper muted inset
 ink ink_soft faint rule rule_strong accent accent_bg accent_ink root root_bg error error_bg warning
 warning_bg success success_bg info info_bg` (2.0.0 renamed the abbreviations — `acc`, `accbg`,
-`rule2`, … — and names each old one with its replacement). Since 2.1, the passed states are drawn in
-`success`, which defaults to the accent's green, so `accent` can be kept for links and interaction.
-Every colour in the stylesheet is one of these tokens, and each has a light and a dark value. Set
-each `*_bg` token yourself, since none is derived from its colour. The Markdown wiki carries no
-theme: a wiki host draws Markdown in its own style. Naming another theme leaves that theme's look
-untouched.
+`rule2`, … — and names each old one with its replacement). Every colour in the stylesheet is one of
+these tokens, and each has a light and a dark value. The Markdown wiki carries no theme: a wiki
+host draws Markdown in its own style. Naming another theme leaves that theme's look untouched.
+
+**A theme is a few base colours (2.4).** Give `surface`, `ink` and `accent` as OKLCH `[L, C, h]`,
+optionally the four status colours (`error`, `warning`, `success`, `info`) and a `contrast`
+target. All 22 tokens are then derived, in both modes:
+
+```yaml
+wiki:
+  theme:
+    palette:
+      surface: [0.97, 0.008, 250]   # OKLCH: lightness 0..1, chroma, hue in degrees
+      ink: [0.22, 0.02, 260]
+      accent: [0.55, 0.15, 255]
+      contrast: 7.0                 # the ratio body text reaches (default 7.0)
+      dark: {surface: [0.20, 0.01, 250]}   # optional; otherwise dark mirrors lightness
+      rule: "#C9D2DC"               # any token given as a hex string still wins
+```
+
+- **Neutrals** (`paper muted inset rule rule_strong`) sit at fixed contrast ratios from the
+  surface, the 2.0 palette's own.
+- **Text roles** move only their lightness, the hue kept, until they meet their target: `ink` at
+  `contrast`, `ink_soft` at AA, `faint` at 3:1, `accent` and the status colours at AA. `warning`
+  is a fill and border colour, so it meets the non-text 3:1.
+- **Tints** (`*_bg`) take their colour's hue at low chroma.
+- **Distinct status colours.** A status colour too close to the accent or another status colour
+  turns up to 45 degrees away from its hue, so success stays green to teal.
+- **Dark mode** mirrors each base colour's lightness about L = 0.575, unless `dark:` declares
+  one, and every pair is validated on the dark surface.
+
+WCAG 2 contrast is guaranteed and APCA Lc is computed beside it. A pair under its floor, or two
+status colours too close, is a build warning that names them. `scripts/theme_tokens.py` prints the
+default theme's derived palette and contrast report; with `--write` it regenerates `clew.css`'s
+tokens, which a test pins to the derivation.

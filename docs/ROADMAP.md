@@ -44,7 +44,7 @@ milestone comes first.
 | #82 | thread lifecycle for Rust (`value` receivers, dropped handles detach, scoped threads join) and Win32 (WaitFor* joins, CloseHandle alone and `_beginthread` detach) | landed | [82](proposals/82-thread-lifecycle-rust-win32.md) |
 | #84 | a source listing per file (PAPI gap 4): line anchors, declaration lines linked to their entries and entries back; `wiki.source_listing: api` by default | landed | [84](proposals/84-source-listing.md) |
 | #91 | Rust in a mixed repository is invisible (sassafras-class portal/: 47 .rs files, 0 rows): a parse-built Rust front end, as for JS/TS and shell/CMake; rustdoc-style names; call candidates kept to languages the caller can call | landed | [91](proposals/91-rust-front-end.md) |
-| #73 | OKLCH theming: core colours plus contrast targets, roles and `*_bg` tints derived, explicit tokens still win; WCAG guaranteed and APCA reported; modelled on greenwood-clock's `ui_theme` (closes #73) | approved | [73](proposals/73-oklch-theming.md) |
+| #73 | OKLCH theming: core colours plus contrast targets, roles and `*_bg` tints derived, explicit tokens still win; WCAG guaranteed and APCA reported; `warning` is non-text (3:1); modelled on greenwood-clock's `ui_theme` (closes #73) | landed | [73](proposals/73-oklch-theming.md) |
 
 ## v2.5.0 — Shared host (additive)
 

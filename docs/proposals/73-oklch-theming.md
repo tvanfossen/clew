@@ -1,6 +1,6 @@
 # #73 OKLCH theming: a few base colours, every token derived
 
-status: approved (owner Q/A 2026-11-29: "worth it, far easier to apply end user specific themes")
+status: landed (2.4)
 milestone: v2.4.0
 
 ## Problem
@@ -92,3 +92,18 @@ allow. Every token that changes beyond a ΔE of 2 is disclosed in the commit wit
 2. **Default theme drift: ACCEPTED.** The defaults are derived from base colours, and every
    value that moves by more than ΔE 2 is disclosed with its before and after.
 3. **Dark default: MIRROR L, THEN VALIDATE.** An explicit `dark:` base overrides it.
+
+## As built (2.4)
+- Calibrated to the 2.0 palette. The neutrals sit at its measured contrast ratios per mode. The
+  text roles sit at its ratios (ink_soft 5.3 / 8.5, faint 3.0 / 4.6, accent and status 4.5 /
+  6.5), never under their floors. The dark surface keeps a third of the light surface's chroma.
+  The mirror is about L = 0.575: a mirror about 0.5 gave a near-black surface.
+- `warning` is a non-text colour (owner Q/A 2026-11-30): at AA the default light amber became
+  olive on every fill. It meets WCAG 1.4.11's 3:1, and `.pin-not-attributed`, the one text use,
+  reads in ink_soft with a wavy warning underline.
+- Status colours turn at most 45 degrees to be told apart, measured on final colours. Unbounded,
+  success went purple; measured on base colours, dark accent and success landed 0.076 apart.
+- Default drift beyond dE 2, 8 tokens per mode:
+  - light: faint, accent_ink, root, warning, warning_bg, success, success_bg, info_bg
+  - dark: ink, accent, accent_ink, error_bg, warning, success, success_bg, info
+  Neutrals are within dE 2.
