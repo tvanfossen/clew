@@ -41,8 +41,7 @@ milestone comes first.
 | #79 | call edges to constructors: init lists, local declarations, temporaries, `new T`, implicit default construction of fields; destructors get a reason only; deleted functions are never call targets | landed | [79](proposals/79-constructor-call-edges.md) |
 | #80 | guard impact: name why an exported function has no caller (declared here, defined outside; public entry point via `extern "C"` or `wiki.api`); rows stay unmapped | landed | [80](proposals/80-external-entry-reasons.md) |
 | #81 | `.tcc` / `.ino` / `.cu` / `.cuh` as C++, on by default; CUDA launches and qualifiers masked to equal-length spaces | landed | [81](proposals/81-cpp-dialect-suffixes.md) |
-| #82 | thread lifecycle for Rust (`value` receivers, dropped handles detach, scoped threads join) and Win32 (WaitFor* joins, CloseHandle alone and `_beginthread` detach) | approved | [82](proposals/82-thread-lifecycle-rust-win32.md) |
-| #83 | a script reader for code generators (Perl first) | planned | — |
+| #82 | thread lifecycle for Rust (`value` receivers, dropped handles detach, scoped threads join) and Win32 (WaitFor* joins, CloseHandle alone and `_beginthread` detach) | landed | [82](proposals/82-thread-lifecycle-rust-win32.md) |
 | #84 | a source listing per file (PAPI gap 4): line anchors, declaration lines linked to their entries and entries back; `wiki.source_listing: api` by default | approved | [84](proposals/84-source-listing.md) |
 | #73 | OKLCH theming: core colours plus contrast targets, roles and `*_bg` tints derived, explicit tokens still win; WCAG guaranteed and APCA reported; modelled on greenwood-clock's `ui_theme` (closes #73) | approved | [73](proposals/73-oklch-theming.md) |
 
@@ -80,6 +79,7 @@ the #88 audit's findings. If it stays empty, the line goes straight from 2.8 to 
 
 | issue | item | status | proposal |
 |---|---|---|---|
+| #83 | a script reader for code generators, moved out of 2.4 (owner, 2026-11-30): no Perl grammar in the substrate, mbedtls's generator has no subs, and `generated_by` already names the script and its inputs. Built only if #88's audit shows the generator question still loses marks | planned | — |
 
 ## v3.0.0 — Regrade
 

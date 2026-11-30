@@ -82,6 +82,7 @@ from .shared_key_edges import (
 from .threadlife import Lifecycles
 from .treescan import manifest_key
 from .vocabulary import (
+    LIFECYCLE_JOINED,
     STAGE_THREADS,
     THREAD_KIND,
     THREAD_KIND_COROUTINE,
@@ -1026,7 +1027,8 @@ def _enclosing_function_name(node: Any, src: bytes) -> str:
 ## @brief Walk one parsed file, harvesting spawn call sites.
 ## @return List of [thread_name, entry_name, kind, qualified_entry, separator, spawn_line, spawn_function] septets.
 ## v9: thread lifecycle (2.1 index pair)
-## @version 9
+## v10: clew#82: Rust scoped spawns are sites
+## @version 10
 ## @utility
 def _walk_spawn_sites(
     tree: Any,
@@ -1073,6 +1075,11 @@ def _walk_spawn_sites(
         if node.type != "call_expression":
             continue
         callee = node.child_by_field_name("function")
+        ## clew#82: `s.spawn(f)` on a `thread::scope` closure's parameter, joined at the scope's end.
+        scoped = _scoped_spawn_site(node, src_bytes, patterns_by_name)
+        if scoped is not None:
+            sites.append(scoped)
+            continue
         # A plain-identifier callee (`pthread_create`) OR a qualified one
         # (`std::thread`, or Rust's `scoped_identifier` for `std::thread::spawn`
         # / `thread::spawn`) — the latter is matched by its full text so a
@@ -1114,6 +1121,49 @@ def _walk_spawn_sites(
                 ]
             )
     return sites
+
+
+## @brief The spawn site of a Rust scoped spawn, `s.spawn(f)` inside `thread::scope(|s| ...)`.
+## @param node A call node.
+## @param src_bytes The file's bytes.
+## @param patterns_by_name Spawn patterns keyed by callee name.
+## @return The ten-element site, joined at the scope's closing line; None for any other call.
+## @version 1
+## @req REQ-DDB-SCHEMA-001
+def _scoped_spawn_site(
+    node: Any, src_bytes: bytes, patterns_by_name: dict[str, list[SpawnPattern]]
+) -> list[Any] | None:
+    """Resolved with `thread::spawn`'s pattern (entry is the first argument), so the entry and
+    the kind are read exactly as for an unscoped spawn.
+
+    @brief Scoped spawn site.
+    @return Site or None.
+    """
+    from .threadlife import scope_end
+
+    callee = node.child_by_field_name("function")
+    field = callee.child_by_field_name("field") if callee is not None else None
+    if callee is None or callee.type != "field_expression" or field is None:
+        return None
+    if src_bytes[field.start_byte : field.end_byte] != b"spawn":
+        return None
+    end = scope_end(node, src_bytes)
+    pattern = next(iter(patterns_by_name.get("thread::spawn", ())), None)
+    site = _resolve_spawn_site(node, src_bytes, pattern) if end and pattern else None
+    if site is None:
+        return None
+    return [
+        site.name,
+        site.entry_name,
+        site.kind,
+        site.qualified_entry,
+        site.separator,
+        node.start_point[0] + 1,
+        _enclosing_function_name(node, src_bytes),
+        THREAD_SOURCE_SPAWN,
+        LIFECYCLE_JOINED,
+        end,
+    ]
 
 
 ## @brief Walk one Python file, harvesting spawn call sites.
@@ -1388,7 +1438,9 @@ class _SpawnHarvester(Harvester):
     ##    value: a local cache holds payloads from its unfinished detector, so it is skipped.)
     ## 11 (2.3): a Python `local.method` entry is qualified by the class the local was built
     ##    from (`_constructed_receiver`); a payload cached at 10 holds it unqualified.
-    stage_version = 11
+    ## 12 (2.4, clew#82): Rust and Win32 lifecycles, and Rust scoped spawns are sites; a payload
+    ##    cached at 11 reads them unknown or misses the scoped spawn.
+    stage_version = 12
     label = "thread spawns"
 
     ## @brief Store the spawn-pattern map plus the manifest-derived cache key.
