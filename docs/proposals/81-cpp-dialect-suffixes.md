@@ -1,6 +1,6 @@
 # #81 `.tcc`, `.cu` / `.cuh` and `.ino` indexed as C++
 
-status: approved (owner Q/A 2026-11-29)
+status: landed (2.4)
 milestone: v2.4.0
 
 ## Problem

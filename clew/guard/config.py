@@ -88,6 +88,11 @@ VALIDATE_DEFAULTS: dict[str, Any] = {
                 ".c++m",
                 ".ii",
                 ".i++",
+                ## #81 (2.4): the C++ dialects the index now parses (CUDA masked, clew/cuda.py).
+                ".tcc",
+                ".ino",
+                ".cu",
+                ".cuh",
             ],
             "function_pattern": (
                 r"^\s*(?:(?:static|inline|extern(?:\s+\"C\")?|virtual|explicit|constexpr)\s+)*"
@@ -971,7 +976,8 @@ def parse_source_file_with_content(
 #  @details Lets callers parse content that did not come from reading the live file —
 #  e.g. a file's contents as of another git revision — through the same language
 #  resolution and settings as parse_source_file_with_content.
-#  @version 1.0
+#  v1.1: CUDA content is masked as the index masks it (clew#81)
+#  @version 1.1
 #  @req REQ-DDB-GUARD-018
 #  @return List of functions, or None if no language config or grammar matches
 def parse_content_for_file(
@@ -995,6 +1001,11 @@ def parse_content_for_file(
         )
         return None
 
+    ## #81: the same CUDA masking the index parses with (clew/cuda.py).
+    from ..cuda import is_cuda, mask_cuda_text
+
+    if is_cuda(file_path):
+        content = mask_cuda_text(content)
     return parse_functions(
         content=content,
         exclude_names=lang_config.get("exclude_names", []),

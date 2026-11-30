@@ -229,6 +229,11 @@ DOXYGEN_DEFAULT_FILE_PATTERNS: tuple[str, ...] = (
     "*.hxx",
     "*.hpp",
     "*.h++",
+    ## #81 (2.4): C++ dialects doxygen does not list by default, mapped to C++ below.
+    "*.tcc",
+    "*.ino",
+    "*.cu",
+    "*.cuh",
     "*.l",
     "*.cs",
     "*.d",
@@ -274,6 +279,8 @@ DOXYGEN_DEFAULT_FILE_PATTERNS: tuple[str, ...] = (
 ## we invented. Appended after the target's content, so the later assignment wins — the same
 ## mechanism that makes RECURSIVE stick.
 _DOXYFILE_FORCED_FLAGS += f"FILE_PATTERNS = {' '.join(DOXYGEN_DEFAULT_FILE_PATTERNS)}\n"
+## #81: `+=`, so a repository's own EXTENSION_MAPPING entries are kept.
+_DOXYFILE_FORCED_FLAGS += "EXTENSION_MAPPING += tcc=C++ ino=C++ cu=C++ cuh=C++\n"
 
 
 ## @brief The FILE_PATTERNS actually in effect for a build.

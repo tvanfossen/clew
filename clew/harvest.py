@@ -55,6 +55,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ._common import logger, make_progress
+from .cuda import is_cuda, mask_cuda
 from .indexcache import IndexCache
 
 ## Expression wrappers unwrapped when asking "is this argument a bare name?". `&fn`, `(fn)` and
@@ -95,6 +96,12 @@ _CPP_EXTS = (
     ".c++m",
     ".ii",
     ".i++",
+    ## #81 (2.4): C++ dialects doxygen does not index by default. `.tcc` is libstdc++'s template
+    ## implementation suffix, `.ino` an Arduino sketch, `.cu`/`.cuh` CUDA (masked: clew/cuda.py).
+    ".tcc",
+    ".ino",
+    ".cu",
+    ".cuh",
 )
 _C_EXTS = (".c", ".h")
 # doxygen indexes Python too, so a Python codebase already had memberdefs, prose and
@@ -354,7 +361,8 @@ def _disambiguate_header(c_tree, src_bytes: bytes, parser_cache: dict):
 
 ## @brief Parse one file with the appropriate tree-sitter grammar.
 ## @return (tree, src_bytes), or None for an unhandled/unreadable file.
-## @version 5
+## v6: #81: .cu/.cuh are masked (clew/cuda.py) before the parse
+## @version 6
 ## @utility
 def _ast_parse_one_file(
     rel_path: str,
@@ -380,6 +388,9 @@ def _ast_parse_one_file(
         src_bytes = abs_path.read_bytes()
     except OSError:
         return None
+    ## #81: CUDA's launches and qualifiers blanked at equal length, so offsets and lines hold.
+    if is_cuda(rel_path):
+        src_bytes = mask_cuda(src_bytes)
     tree = parser.parse(src_bytes)
     if rel_path.lower().endswith(_AMBIGUOUS_EXTS) and tree.root_node.has_error:
         tree = _disambiguate_header(tree, src_bytes, parser_cache)
