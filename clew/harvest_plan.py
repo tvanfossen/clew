@@ -60,7 +60,7 @@ from .shared_key_edges import shared_key_harvester, subscribe_harvester
 from .ast_includes import includes_harvester
 from .property_keys import property_key_harvester
 from .config_defaults import defaults_harvester
-from .synth import js_symbol_harvester, script_symbol_harvester
+from .synth import js_symbol_harvester, rust_symbol_harvester, script_symbol_harvester
 from .threads import spawn_harvester
 
 
@@ -103,6 +103,8 @@ class HarvestPlan:
     py_docstrings: Harvester
     ## Python parameters for clew/pyparams.py (clew#78), warmed with the rest.
     py_params: Harvester
+    ## Rust definitions for the parse-built front end (clew#91), warmed with the rest.
+    rust_symbols: Harvester
     ## The parse-built front end's SHELL and CMAKE definitions (clew/shast.py,
     ## clew/cmakeast.py), 1.1.0. Warmed here for the same reason as `js_symbols`:
     ## `emit_definitions` then reads cached payloads instead of re-parsing every script.
@@ -125,7 +127,8 @@ class HarvestPlan:
     ## v7 (2.0.0, T3): the include harvester.
     ## v8: the property-key harvester (2.0.0, F1-mm)
     ## v9: clew#78: py_params is warmed with the rest
-    ## @version 9
+    ## v10: clew#91: the parse-built Rust front end
+    ## @version 10
     ## @req REQ-DDB-PIPE-003
     def active(self) -> list[Harvester]:
         """Order is irrelevant to the shared pass — it warms cache rows and emits
@@ -160,6 +163,7 @@ class HarvestPlan:
                 self.js_symbols,
                 self.py_docstrings,
                 self.py_params,
+                self.rust_symbols,
                 self.dispatch,
                 self.subscribe,
             )
@@ -180,7 +184,8 @@ class HarvestPlan:
 ## v8: the include harvester (2.0.0, T3)
 ## v9: the property-key harvester (2.0.0, F1-mm)
 ## v10: clew#78: the py_params harvester
-## @version 10
+## v11: clew#91: the parse-built Rust front end
+## @version 11
 ## @req REQ-DDB-PIPE-003
 def build_harvest_plan(
     lock_patterns: Path | dict | None = None,
@@ -222,6 +227,7 @@ def build_harvest_plan(
         property_keys=property_key_harvester(),
         py_docstrings=docstring_harvester(),
         py_params=param_harvester(),
+        rust_symbols=rust_symbol_harvester(),
         dispatch=(dispatch_harvester(dispatch, dispatch_key) if dispatch is not None else None),
         subscribe=subscribe_harvester(mqtt_dispatch),
     )

@@ -43,6 +43,7 @@ milestone comes first.
 | #81 | `.tcc` / `.ino` / `.cu` / `.cuh` as C++, on by default; CUDA launches and qualifiers masked to equal-length spaces | landed | [81](proposals/81-cpp-dialect-suffixes.md) |
 | #82 | thread lifecycle for Rust (`value` receivers, dropped handles detach, scoped threads join) and Win32 (WaitFor* joins, CloseHandle alone and `_beginthread` detach) | landed | [82](proposals/82-thread-lifecycle-rust-win32.md) |
 | #84 | a source listing per file (PAPI gap 4): line anchors, declaration lines linked to their entries and entries back; `wiki.source_listing: api` by default | approved | [84](proposals/84-source-listing.md) |
+| #91 | Rust in a mixed repository is invisible (sassafras-class portal/: 47 .rs files, 0 rows): a parse-built Rust front end, as for JS/TS and shell/CMake; rustdoc-style names; call candidates kept to languages the caller can call | landed | [91](proposals/91-rust-front-end.md) |
 | #73 | OKLCH theming: core colours plus contrast targets, roles and `*_bg` tints derived, explicit tokens still win; WCAG guaranteed and APCA reported; modelled on greenwood-clock's `ui_theme` (closes #73) | approved | [73](proposals/73-oklch-theming.md) |
 
 ## v2.5.0 — Shared host (additive)
@@ -57,6 +58,7 @@ milestone comes first.
 | issue | item | status | proposal |
 |---|---|---|---|
 | #72 | items 1-3: `*.flow.yaml` with system/actor lanes and `migrate-puml`; steps linked through bus tags with a `@context` discriminator; unresolved steps measured, plus a ratchet in `clew wiki check`; a guard rule that functions crossing a bus carry the tag | planned | — |
+| #92 | FFI call edges: a ctypes/cffi binding (`_bind("name")`, `lib.name`) or a Rust `extern "C"` declaration linked to the C function it names. Found with #91's language filter, which drops 3 coincidental Python->C++ edges on entropic | planned | — |
 
 ## v2.7.0 — Variants, audiences, product tables
 

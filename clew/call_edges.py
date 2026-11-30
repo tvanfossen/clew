@@ -2366,7 +2366,8 @@ def _file_of(file_funcs: dict, rel_of: dict) -> dict[int, str]:
 ## v7 (agent C's W5): `py_roots` — absolute modules resolve on import roots only.
 ## v8 (W8): passes `file_of` to each call's resolution.
 ## v9: #79: init-list entries and bare T(args) resolve as constructions; implicit field construction per constructor
-## @version 9
+## v10: clew#91: candidates limited to languages the caller can call
+## @version 10
 ## @utility
 def _fold_call_payload(
     payload: list[list[Any]],
@@ -2399,6 +2400,8 @@ def _fold_call_payload(
     @brief Fold a cached call-site payload into call edges.
     @version 6
     """
+    ## clew#91: a candidate in a language this file cannot call is not a candidate.
+    name_to_rowids = _callable_from(name_to_rowids, caller_file, file_of)
     construction_maps = (
         name_to_rowids,
         definition_of or {},
@@ -2478,6 +2481,117 @@ def _fold_call_payload(
             construction=True,
             unresolved=unresolved,
         )
+
+
+## The language family of each tree-sitter grammar: C and C++ are one family (a C++ file calls C
+## functions directly), and Rust may call it through FFI. Python, JS/TS, shell and CMake call only
+## their own. A file whose grammar is unknown is compatible with everything.
+_FAMILY = {
+    "c": "c",
+    "cpp": "c",
+    "rust": "rust",
+    "python": "python",
+    "javascript": "js",
+    "typescript": "js",
+    "tsx": "js",
+    "bash": "bash",
+    "cmake": "cmake",
+}
+_CALLS_INTO = {"rust": {"rust", "c"}, "c": {"c", "rust"}}
+
+
+## @brief The language family of a repo-relative file, from the grammar the router gives it.
+## @param rel The file.
+## @return The family, or "" when no grammar is routed.
+## @version 1
+## @utility
+def _family(rel: str) -> str:
+    """@brief Language family. @return Str."""
+    from .harvest import _ts_language_for
+
+    grammar = _ts_language_for(rel) if rel else None
+    return _FAMILY.get(str(getattr(grammar, "__name__", "")).rsplit(":", 1)[-1], "")
+
+
+## @brief The candidate map restricted to functions a file's language can call (clew#91).
+## @param name_to_rowids name → candidate rowids.
+## @param caller_file The calling file, repo-relative.
+## @param file_of rowid → file.
+## @return A filtered view, or the map itself when the caller's family is unknown.
+## @version 1
+## @req REQ-DDB-PIPE-003
+def _callable_from(
+    name_to_rowids: dict[str, list[int]], caller_file: str, file_of: dict[int, str] | None
+) -> Any:
+    """FOUND MEASURING #91 on clew itself: indexing tests/data/rustsample put a Rust `helper` beside
+    pysample's Python `helper`, and two Python calls stopped resolving, because a bare name with
+    two candidates is ambiguous. A Python call cannot reach a Rust function. A rowid with no known
+    file (a bodiless declaration) stays a candidate.
+
+    @brief Callable candidates.
+    @return Mapping.
+    """
+    family = _family(caller_file)
+    if not family or not file_of:
+        return name_to_rowids
+    return _CallableNames(name_to_rowids, _CALLS_INTO.get(family, {family}), file_of)
+
+
+## @brief A read-only view of name → rowids keeping only callable languages, filtered once per name.
+## @version 1
+class _CallableNames(dict):
+    """@brief Filtered candidate map."""
+
+    ## @brief Wrap the map.
+    ## @param base The full map.
+    ## @param allowed The callable families.
+    ## @param file_of rowid → file.
+    ## @version 1
+    ## @utility
+    def __init__(self, base: dict, allowed: set[str], file_of: dict[int, str]) -> None:
+        super().__init__()
+        self._base, self._allowed, self._file_of = base, allowed, file_of
+        self._families: dict[str, str] = {}
+
+    ## @brief The filtered candidates of a name, computed once.
+    ## @param name The callee name.
+    ## @return Rowids.
+    ## @version 1
+    ## @utility
+    def __missing__(self, name: str) -> list[int]:
+        rows = [r for r in self._base.get(name, []) if self._callable(r)]
+        self[name] = rows
+        return rows
+
+    ## @brief Like dict.get, through the filter.
+    ## @param name The callee name.
+    ## @param default Returned when nothing callable bears the name.
+    ## @return Rowids or the default.
+    ## @version 1
+    ## @utility
+    def get(self, name: Any, default: Any = None) -> Any:
+        rows = self[name] if name in self._base else None
+        return rows if rows else default
+
+    ## @brief Membership through the filter.
+    ## @param name The callee name.
+    ## @return True when something callable bears it.
+    ## @version 1
+    ## @utility
+    def __contains__(self, name: object) -> bool:
+        return bool(self.get(name))
+
+    ## @brief Whether a rowid's language is callable here.
+    ## @param rowid A candidate.
+    ## @return True when its file's family is allowed or unknown.
+    ## @version 1
+    ## @utility
+    def _callable(self, rowid: int) -> bool:
+        rel = self._file_of.get(rowid, "")
+        if rel not in self._families:
+            self._families[rel] = _family(rel)
+        family = self._families[rel]
+        return not family or family in self._allowed
 
 
 ## @brief Rewrite one harvested site as a construction when it is one (#79).
@@ -2900,7 +3014,8 @@ _FOLD_STAGE = "ast_fold"
 ## 8 (agent C's W1/W4): local receivers carry no member type; ownership needs the module.
 ## 9 (W8): a dotted-key collision prefers the caller's own file.
 ## 10 (#79): construction forms (init lists, temporaries, implicit field construction).
-_FOLD_STAGE_VERSION = 10
+## 11 (#91): a candidate in a language the caller cannot call is not a candidate.
+_FOLD_STAGE_VERSION = 11
 
 
 ## @brief Digest of every INDEX-WIDE input the fold reads, so a change to any invalidates all.

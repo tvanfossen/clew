@@ -718,6 +718,11 @@ STAGE_PY_DOCSTRINGS = "py_docstrings"
 ## where they disagree.
 STAGE_PY_PARAMS = "py_params"
 
+## RUST definitions for the parse-built front end (clew/rustast.py), 2.4 (clew#91): a repository
+## the rustdoc tier does not build (a nested crate in a mixed repository) gets its Rust symbols
+## from the parse. Harvested only for `.rs` files the front end registered.
+STAGE_RUST_SYMBOLS = "rust_symbols"
+
 ## SHELL AND CMAKE definitions for the parse-built front end (clew/shast.py,
 ## clew/cmakeast.py), 1.1.0. ONE partition for both languages rather than two: every stage
 ## in this vocabulary is harvested over every indexed file, so a second partition would add
@@ -763,6 +768,7 @@ STAGE = Vocabulary(
         STAGE_JS_SYMBOLS,
         STAGE_PY_DOCSTRINGS,
         STAGE_PY_PARAMS,
+        STAGE_RUST_SYMBOLS,
         STAGE_SCRIPT_SYMBOLS,
         STAGE_CONFIG_DEFAULTS,
         STAGE_INCLUDES,
@@ -785,6 +791,7 @@ STAGE = Vocabulary(
         STAGE_JS_SYMBOLS: 0,
         STAGE_PY_DOCSTRINGS: 0,
         STAGE_PY_PARAMS: 0,
+        STAGE_RUST_SYMBOLS: 0,
         STAGE_SCRIPT_SYMBOLS: 0,
         STAGE_CONFIG_DEFAULTS: 0,
         STAGE_INCLUDES: 0,

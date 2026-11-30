@@ -2003,7 +2003,8 @@ def _doxygen_meta(args) -> dict[str, str]:
 ## v77: callback edges get the test patterns (2.3, clew#76)
 ## v78: recovers Python tags doxygen lost (2.3)
 ## v79: clew#78: recover_python_params after the docstring pass, before call edges
-## @version 79
+## v80: clew#91: the parse-built Rust front end: .rs claimed off the rustdoc tier
+## @version 80
 ## @req REQ-DDB-PIPE-001
 ## @req REQ-DDB-MCP-004
 ## @req REQ-DDB-CONFIG-007
@@ -2099,7 +2100,8 @@ def _build_stages(
     ## JavaScript and TypeScript. Its files are registered in `path` HERE, before the shared
     ## parse, because the harvest's file set IS the `path` table; their definitions are
     ## written right after the shared parse, below.
-    register_synth_paths(output, scanned)
+    ## clew#91: `.rs` too when the rustdoc tier does not build this repository.
+    register_synth_paths(output, scanned, rust=not _is_rust_only_repo(repo_root))
     timer.mark("synth_paths")
     ## gh#18. IMMEDIATELY AFTER prose ingestion and not before, because
     ## `ingest_supplementary_docs` DROPs and recreates `supplementary_docs` on every
@@ -2162,7 +2164,7 @@ def _build_stages(
     ## JS/TS definitions, from the payloads the shared parse just cached. Above every layer
     ## that resolves against `memberdef` (and above `recover_ast_symbols`, which must see
     ## these spans as covered), for the reason given at that stage.
-    emit_synth_definitions(output, repo_root, cache)
+    emit_synth_definitions(output, repo_root, cache, rust=not _is_rust_only_repo(repo_root))
     ## AFTER the parse front end, which clears `generated_files` before writing its CMake rows, and
     ## OUTSIDE it, because it returns early on a tree with no JS/TS or script file — and a C tree
     ## commits generated files too. Timed with it rather than as a stage of its own.

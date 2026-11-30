@@ -31,8 +31,11 @@ and `scope` are dotted (`src.util.strings.Formatter.trim`), compound names `::`-
 `<simplesect kind="version">`, and every other tag (`@req`) kept as literal text, which is
 exactly what doxygen does with a tag it does not define.
 
-@brief Parse-built path/memberdef/compounddef rows for JS/TS, shell, CMake and data files.
-@version 2
+2.4 (clew#91): RUST too, for a repository the rustdoc tier does not build (a nested crate in a
+mixed repository), named rustdoc's way by `_RustWriter`.
+
+@brief Parse-built path/memberdef/compounddef rows for JS/TS, shell, CMake, Rust and data files.
+@version 3
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ from ._common import logger
 from .harvest import Harvester, run_harvest
 from .vocabulary import (
     STAGE_JS_SYMBOLS,
+    STAGE_RUST_SYMBOLS,
     STAGE_SCRIPT_SYMBOLS,
     SYMBOL_SOURCE_COLUMN,
     SYMBOL_SOURCE_PARSE,
@@ -248,6 +252,42 @@ def script_symbol_harvester() -> Harvester:
     return _ScriptSymbolHarvester()
 
 
+## @brief Per-file harvester for Rust definitions (clew#91).
+## @version 1
+class _RustSymbolHarvester(Harvester):
+    """Rowid-free `{functions, classes, impls}`, cached on content. Module paths in the payload are
+    RELATIVE to the file (inline `mod x {}` only): the crate's place comes from the nearest
+    Cargo.toml, which the writer reads, so moving a file re-names it without a re-parse.
+
+    @brief Rust definitions harvester.
+    @version 1
+    """
+
+    stage = STAGE_RUST_SYMBOLS
+    stage_version = 1
+    label = "rust definitions"
+
+    ## @brief Harvest one file's Rust definitions.
+    ## @param tree The parsed tree.
+    ## @param src_bytes The file's bytes.
+    ## @return The payload, or {} for a non-Rust tree.
+    ## @version 1
+    ## @req REQ-DDB-PIPE-012
+    def harvest(self, tree: Any, src_bytes: bytes) -> Any:
+        from .rustast import harvest_definitions, is_rust_tree
+
+        return harvest_definitions(tree, src_bytes) if is_rust_tree(tree) else {}
+
+
+## @brief The Rust definitions stage's harvester.
+## @return A Harvester; built the same way everywhere so the cache key agrees.
+## @version 1
+## @req REQ-DDB-PIPE-012
+def rust_symbol_harvester() -> Harvester:
+    """@brief Build this stage's harvester."""
+    return _RustSymbolHarvester()
+
+
 ## @brief Whether a repo-relative path is one this front end claims.
 ## @param rel Path, any separator.
 ## @return True for any claimed type: JS/TS, shell, CMake, a YAML/JSON data file, or a source type with no grammar.
@@ -300,16 +340,20 @@ def unparsed_claims(rel: str) -> bool:
 ## @return How many rows were inserted.
 ## v3 (C5): `found` is written per file rather than always 1, so a no-grammar source type does
 ## not claim it was resolved to content.
-## @version 3
+## v4: clew#91: the parse-built Rust front end
+## @version 4
 ## @req REQ-DDB-PIPE-012
-def register_paths(db_path: Path, files: list[str]) -> int:
+def register_paths(db_path: Path, files: list[str], rust: bool = False) -> int:
     """Rows already present (a doxygen that somehow saw the file) are left alone, so
     running this over any build is safe.
+
+    `rust` (clew#91): `.rs` files are claimed too, which the caller asks for only when the build
+    is NOT on the rustdoc tier, so rustdoc stays the one writer of a Rust repository's rows.
 
     @brief Put the JS/TS files into the harvest's file set.
     @return Rows inserted.
     """
-    wanted = sorted(f for f in files if claims(f))
+    wanted = sorted(f for f in files if claims(f) or (rust and f.lower().endswith(".rs")))
     if not wanted:
         return 0
     conn = sqlite3.connect(str(db_path))
@@ -436,10 +480,16 @@ def _write_generation(
 ## v5: creates `decl_extent` unconditionally, and clears it, as it does `generated_files`.
 ## v6: base links consult the declared dependencies (2.0.0, R5-CORE D7)
 ## v7: CMake arguments resolved (2.1 index pair)
-## @version 7
+## v8: clew#91: the parse-built Rust front end
+## @version 8
 ## @req REQ-DDB-PIPE-012
-def emit_definitions(db_path: Path, repo_root: Path, cache: Any = None) -> tuple[int, int]:
-    """@brief Turn the cached js_symbols payloads into rows."""
+def emit_definitions(
+    db_path: Path, repo_root: Path, cache: Any = None, rust: bool = False
+) -> tuple[int, int]:
+    """`rust` (clew#91): also write the Rust payloads, named rustdoc's way by `_RustWriter`.
+
+    @brief Turn the cached js_symbols payloads into rows.
+    """
     from .ast_symbols import ensure_symbol_provenance
 
     conn = sqlite3.connect(str(db_path))
@@ -453,7 +503,7 @@ def emit_definitions(db_path: Path, repo_root: Path, cache: Any = None) -> tuple
         conn.execute("DELETE FROM generated_files")
         ensure_decl_extent_table(conn)
         conn.execute(f"DELETE FROM {DECL_EXTENT}")
-        if not _has_claimed_path(conn):
+        if not _has_claimed_path(conn, rust):
             conn.commit()
             return 0, 0
         ensure_symbol_provenance(conn)
@@ -482,6 +532,14 @@ def emit_definitions(db_path: Path, repo_root: Path, cache: Any = None) -> tuple
                         (Path(repo_root) / "CMakeLists.txt").is_file(),
                     )
         writer.inheritance(declared_dependencies(conn, repo_root))
+        if rust:
+            rust_writer = _RustWriter(conn, repo_root)
+            for path_rowid, payload in run_harvest(conn, repo_root, rust_symbol_harvester(), cache):
+                if payload:
+                    rust_writer.file(path_rowid, payload, "rs")
+            rust_writer.link_impls()
+            writer.functions += rust_writer.functions
+            writer.classes += rust_writer.classes
         conn.commit()
     finally:
         conn.close()
@@ -515,10 +573,15 @@ def ensure_decl_extent_table(conn: sqlite3.Connection) -> None:
 
 ## @brief Whether any registered file is one this front end claims.
 ## @return True when a JS/TS path row exists.
-## @version 1
+## v2: clew#91: the parse-built Rust front end
+## @version 2
 ## @utility
-def _has_claimed_path(conn: sqlite3.Connection) -> bool:
-    return any(claims(r[0]) for r in conn.execute("SELECT name FROM path WHERE type = 1"))
+def _has_claimed_path(conn: sqlite3.Connection, rust: bool = False) -> bool:
+    ## clew#91: a `.rs` file counts when the Rust front end is on.
+    return any(
+        claims(r[0]) or (rust and str(r[0]).lower().endswith(".rs"))
+        for r in conn.execute("SELECT name FROM path WHERE type = 1")
+    )
 
 
 ## @brief The dotted module name of a repo-relative file: `src/a/b.ts` -> `src.a.b`.
@@ -627,12 +690,12 @@ class _Writer:
     ## @brief Insert one class-like compounddef row.
     ## @return Its rowid.
     ## v2 (2.0.0, D7): records the class's base packages for `inheritance`.
-    ## @version 2
+    ## v3: clew#91: the parse-built Rust front end: names come from the _compound_name/_names hooks
+    ## @version 3
     ## @utility
     def _compound(self, path_rowid: int, module: str, cls: dict[str, Any], prefix: str) -> int:
         rowid = self._refid(f"{prefix}cls_{path_rowid}_{cls['line']}_{cls['col']}_{cls['name']}")
-        owner = f"{cls['outer']}::" if cls["outer"] else ""
-        name = f"{module.replace('.', '::')}::{owner}{cls['name']}"
+        name = self._compound_name(module, cls)
         brief, detail = render_doc(cls["doc"])
         self.conn.execute(
             "INSERT INTO compounddef (rowid, name, kind, prot, file_id, line, column, "
@@ -649,7 +712,8 @@ class _Writer:
     ## Version 3: a variable or typedef records its last line in `decl_extent`.
     ##
     ## @brief Insert one function memberdef row, and its member link.
-    ## @version 3
+    ## v4: clew#91: the parse-built Rust front end: names come from the _compound_name/_names hooks
+    ## @version 4
     ## @utility
     def _function(
         self,
@@ -660,7 +724,7 @@ class _Writer:
         prefix: str,
     ) -> None:
         rowid = self._refid(f"{prefix}fn_{path_rowid}_{fn['line']}_{fn['col']}_{fn['name']}")
-        scope = f"{module}.{fn['cls']}" if fn["cls"] else module
+        scope, definition = self._names(module, fn)
         brief, detail = render_doc(fn["doc"])
         self.conn.execute(
             "INSERT INTO memberdef (rowid, name, definition, type, argsstring, scope, kind, "
@@ -670,7 +734,7 @@ class _Writer:
             (
                 rowid,
                 fn["name"],
-                f"{scope}.{fn['name']}",
+                definition,
                 fn["ret"],
                 fn["args"],
                 scope,
@@ -703,6 +767,28 @@ class _Writer:
             )
         self.functions += 1
 
+    ## @brief A compound's qualified name: the module `::`-joined, then any outer class.
+    ## @param module The file's module.
+    ## @param cls The compound record.
+    ## @return The name.
+    ## @version 1
+    ## @utility
+    def _compound_name(self, module: str, cls: dict[str, Any]) -> str:
+        """@brief Compound name. @return Str."""
+        owner = f"{cls['outer']}::" if cls["outer"] else ""
+        return f"{module.replace('.', '::')}::{owner}{cls['name']}"
+
+    ## @brief A function's scope and definition, dotted (doxygen's Python shape).
+    ## @param module The file's module.
+    ## @param fn The function record.
+    ## @return (scope, definition).
+    ## @version 1
+    ## @utility
+    def _names(self, module: str, fn: dict[str, Any]) -> tuple[str, str]:
+        """@brief Dotted names. @return Pair."""
+        scope = f"{module}.{fn['cls']}" if fn["cls"] else module
+        return scope, f"{scope}.{fn['name']}"
+
     ## @brief Link each derived class to a uniquely named base.
     ## @param dependencies Package names the repository declares it depends on.
     ## v2 (2.0.0, R5-CORE D7): a base imported from a declared dependency links nothing.
@@ -732,6 +818,130 @@ class _Writer:
                         "VALUES (?, ?, 0, 0)",
                         (candidates[0], derived),
                     )
+
+
+## @brief The writer for Rust payloads: rustdoc's names, and trait implementations (clew#91).
+## @version 1
+class _RustWriter(_Writer):
+    """ONLY THE NAMING DIFFERS from the base. Rows are written exactly as for JS/TS, but named as
+    the rustdoc tier names them: `crate::module::Type` for a compound,
+    `scope = crate::module[::Type]` and `definition = "<return> scope::name"` for a function. So a
+    repository that moves to the rustdoc tier keeps its names. The crate is the nearest Cargo.toml
+    above the file.
+
+    @brief Rust row writer.
+    @version 1
+    """
+
+    ## @brief Start a Rust writer.
+    ## @param conn Open connection.
+    ## @param repo_root The repository, for finding each file's Cargo.toml.
+    ## @version 1
+    ## @utility
+    def __init__(self, conn: sqlite3.Connection, repo_root: Path) -> None:
+        super().__init__(conn)
+        self.repo_root = Path(repo_root)
+        self.impls: list[tuple[str, str]] = []
+        self._crates: dict[str, tuple[str, str]] = {}
+
+    ## @brief Write one Rust file's definitions, under its crate module.
+    ## @param path_rowid The file's path row.
+    ## @param payload The Rust payload.
+    ## @param prefix The refid key prefix.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    def file(self, path_rowid: int, payload: dict[str, Any], prefix: str = "rs") -> None:
+        rel = str(
+            self.conn.execute("SELECT name FROM path WHERE rowid = ?", (path_rowid,)).fetchone()[0]
+        )
+        base = self._module_of(rel)
+        for cls in payload.get("classes", []):
+            self._compound(path_rowid, _join(base, cls.get("module", "")), cls, prefix)
+        for fn in payload.get("functions", []):
+            owner = self._owner(fn["cls"]) if fn["cls"] else None
+            self._function(path_rowid, _join(base, fn.get("module", "")), fn, owner, prefix)
+        self.impls.extend((str(t), str(tr)) for t, tr in payload.get("impls", []))
+
+    ## @brief A Rust compound's name.
+    ## @version 1
+    ## @utility
+    def _compound_name(self, module: str, cls: dict[str, Any]) -> str:
+        """@brief `crate::module::Name`. @return Str."""
+        return f"{module}::{cls['name']}" if module else cls["name"]
+
+    ## @brief A Rust function's scope and definition, rustdoc's shape.
+    ## @version 1
+    ## @utility
+    def _names(self, module: str, fn: dict[str, Any]) -> tuple[str, str]:
+        """@brief `<return> scope::name`. @return Pair."""
+        scope = f"{module}::{fn['cls']}" if fn["cls"] else module
+        ret = str(fn.get("ret") or "").removeprefix("->").strip()
+        return scope, f"{ret} {scope}::{fn['name']}".strip()
+
+    ## @brief The compound a method belongs to, when exactly one of that name was written.
+    ## @param name The impl's type or the trait's name.
+    ## @return Its rowid, or None.
+    ## @version 1
+    ## @utility
+    def _owner(self, name: str) -> int | None:
+        """@brief Owner. @return Rowid or None."""
+        found = self.compound_rowid.get(name, [])
+        return found[0] if len(found) == 1 else None
+
+    ## @brief Record every `impl Trait for Type` as inheritance, where both names are unique.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    def link_impls(self) -> None:
+        """@brief Trait implementations. @return None."""
+        for target, trait in self.impls:
+            derived, base = self._owner(target), self._owner(trait)
+            if derived is not None and base is not None and derived != base:
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO compoundref (base_rowid, derived_rowid, prot, virt) "
+                    "VALUES (?, ?, 0, 0)",
+                    (base, derived),
+                )
+
+    ## @brief A file's crate module, from the nearest Cargo.toml above it.
+    ## @param rel The file, repo-relative.
+    ## @return `crate::a::b`, or the path-derived module when no manifest is found.
+    ## @version 1
+    ## @utility
+    def _module_of(self, rel: str) -> str:
+        """@brief Module path. @return Str."""
+        from .rustast import crate_name, module_path
+
+        parts = PurePosixPath(rel).parts
+        for depth in range(len(parts) - 1, -1, -1):
+            root = "/".join(parts[:depth])
+            if root not in self._crates:
+                manifest = self.repo_root / root / "Cargo.toml"
+                text = (
+                    manifest.read_text(encoding="utf-8", errors="replace")
+                    if manifest.is_file()
+                    else ""
+                )
+                self._crates[root] = (
+                    crate_name(text) or PurePosixPath(root or self.repo_root.name).name,
+                    text,
+                )
+            if self._crates[root][1]:
+                inner = "/".join(parts[depth:])
+                return module_path(inner, self._crates[root][0])
+        return module_path(rel, "")
+
+
+## @brief Two module paths joined with `::`, either possibly empty.
+## @param base The file's module.
+## @param inner An inline module path inside the file.
+## @return The joined path.
+## @version 1
+## @utility
+def _join(base: str, inner: str) -> str:
+    """@brief Join. @return Str."""
+    return "::".join(p for p in (base, inner) if p)
 
 
 ## A comment marker at the start of a JSDoc line: `/**`, `*`, `*/`.
