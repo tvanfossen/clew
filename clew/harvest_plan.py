@@ -55,6 +55,7 @@ from .locks import lock_harvester
 from .macro_refs import MacroRefHarvester
 from .py_entrypoints import main_guard_harvester
 from .pydocs import docstring_harvester
+from .pyparams import param_harvester
 from .shared_key_edges import shared_key_harvester, subscribe_harvester
 from .ast_includes import includes_harvester
 from .property_keys import property_key_harvester
@@ -100,6 +101,8 @@ class HarvestPlan:
     js_symbols: Harvester
     ## PEP 257 docstrings for clew/pydocs.py, warmed with the rest for the same reason.
     py_docstrings: Harvester
+    ## Python parameters for clew/pyparams.py (clew#78), warmed with the rest.
+    py_params: Harvester
     ## The parse-built front end's SHELL and CMAKE definitions (clew/shast.py,
     ## clew/cmakeast.py), 1.1.0. Warmed here for the same reason as `js_symbols`:
     ## `emit_definitions` then reads cached payloads instead of re-parsing every script.
@@ -121,7 +124,8 @@ class HarvestPlan:
     ## @return Every non-None harvester in this plan.
     ## v7 (2.0.0, T3): the include harvester.
     ## v8: the property-key harvester (2.0.0, F1-mm)
-    ## @version 8
+    ## v9: clew#78: py_params is warmed with the rest
+    ## @version 9
     ## @req REQ-DDB-PIPE-003
     def active(self) -> list[Harvester]:
         """Order is irrelevant to the shared pass — it warms cache rows and emits
@@ -155,6 +159,7 @@ class HarvestPlan:
                 self.property_keys,
                 self.js_symbols,
                 self.py_docstrings,
+                self.py_params,
                 self.dispatch,
                 self.subscribe,
             )
@@ -174,7 +179,8 @@ class HarvestPlan:
 ## v7: the blocking declaration (2.0.0, C1)
 ## v8: the include harvester (2.0.0, T3)
 ## v9: the property-key harvester (2.0.0, F1-mm)
-## @version 9
+## v10: clew#78: the py_params harvester
+## @version 10
 ## @req REQ-DDB-PIPE-003
 def build_harvest_plan(
     lock_patterns: Path | dict | None = None,
@@ -215,6 +221,7 @@ def build_harvest_plan(
         includes=includes_harvester(),
         property_keys=property_key_harvester(),
         py_docstrings=docstring_harvester(),
+        py_params=param_harvester(),
         dispatch=(dispatch_harvester(dispatch, dispatch_key) if dispatch is not None else None),
         subscribe=subscribe_harvester(mqtt_dispatch),
     )

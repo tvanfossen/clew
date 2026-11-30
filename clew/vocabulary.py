@@ -713,6 +713,11 @@ STAGE_JS_SYMBOLS = "js_symbols"
 ## function and class, used only where doxygen left the row undocumented.
 STAGE_PY_DOCSTRINGS = "py_docstrings"
 
+## Python PARAMETERS from the parse (clew/pyparams.py), 2.4 (clew#78 part 2): doxygen's
+## sqlite3 output loses Python parameters, so a function's rows are rewritten from its `def`
+## where they disagree.
+STAGE_PY_PARAMS = "py_params"
+
 ## SHELL AND CMAKE definitions for the parse-built front end (clew/shast.py,
 ## clew/cmakeast.py), 1.1.0. ONE partition for both languages rather than two: every stage
 ## in this vocabulary is harvested over every indexed file, so a second partition would add
@@ -757,6 +762,7 @@ STAGE = Vocabulary(
         STAGE_BLOCKING,
         STAGE_JS_SYMBOLS,
         STAGE_PY_DOCSTRINGS,
+        STAGE_PY_PARAMS,
         STAGE_SCRIPT_SYMBOLS,
         STAGE_CONFIG_DEFAULTS,
         STAGE_INCLUDES,
@@ -778,6 +784,7 @@ STAGE = Vocabulary(
         STAGE_BLOCKING: 0,
         STAGE_JS_SYMBOLS: 0,
         STAGE_PY_DOCSTRINGS: 0,
+        STAGE_PY_PARAMS: 0,
         STAGE_SCRIPT_SYMBOLS: 0,
         STAGE_CONFIG_DEFAULTS: 0,
         STAGE_INCLUDES: 0,

@@ -65,3 +65,15 @@ The splice-generation ceiling.
    disclosed in `build_meta`.
 3. **(3) measure, then decide:** prototype the wider subset (adding the files the changed file
    references), measure refresh cost on 4 repositories, and bring the figures back.
+
+## As built
+- **Part 1 (20d87b22):** the splice's key fallback is exact and skips NULL defnames.
+  `declaration_origin` became right in the rebuilt index; `check` stayed wrong, because doxygen's
+  own subset output mislinks it.
+- **Part 2:** `clew/pyparams.py`, stage `py_params`. A Python function's parameter rows are
+  rewritten from its `def` where doxygen's names disagree, and parameter rows no function links
+  are removed. On clew: 861 functions rewritten. repro78 D vs B: `memberdef_param` and `param`
+  are equal. Call edges on all 4 repositories: 0 lost, 0 gained. The fast tier leaves these rows
+  under `doxygen_signatures` (named stale until a full refresh), as it did doxygen's.
+- **Part 3:** pending measurement. The 10 xrefs run to NAMESPACES (compounddef rows), and
+  `_CLOSURE_EDGES` joins both xref ends to memberdef, so their files never enter the subset.

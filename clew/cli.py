@@ -183,6 +183,7 @@ from .requirements import (
     resolve_req_id_pattern,
 )
 from .pydocs import enrich_python_docstrings
+from .pyparams import recover_python_params
 from .rustdoc import run_rustdoc, uses_rustdoc
 from .code_text import record_code_text
 from .req_mentions import record_req_mentions
@@ -2001,7 +2002,8 @@ def _doxygen_meta(args) -> dict[str, str]:
 ## v76: declared failure modes (2.2, test flowchart F1)
 ## v77: callback edges get the test patterns (2.3, clew#76)
 ## v78: recovers Python tags doxygen lost (2.3)
-## @version 78
+## v79: clew#78: recover_python_params after the docstring pass, before call edges
+## @version 79
 ## @req REQ-DDB-PIPE-001
 ## @req REQ-DDB-MCP-004
 ## @req REQ-DDB-CONFIG-007
@@ -2215,6 +2217,11 @@ def _build_stages(
     ## docs, requirements, search).
     enrich_python_docstrings(output, repo_root, cache)
     timer.mark("py_docstrings")
+    ## clew#78 part 2: doxygen's sqlite3 output loses Python parameters; a function's rows are
+    ## rewritten from its `def` where they disagree. Before call edges, whose overload narrowing
+    ## (`argc_of`) counts these rows.
+    recover_python_params(output, repo_root, cache)
+    timer.mark("py_params")
     ## AFTER prose ingestion, deliberately. Coverage excludes files that yielded PROSE
     ## instead of symbols — a markdown file is not barren, it is not code — and it can
     ## only do that once `supplementary_docs` is populated. Measured on mbedtls: run
