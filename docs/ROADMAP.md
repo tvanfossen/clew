@@ -127,6 +127,7 @@ repair passes, from 90.50% judge errors down to 0.00%, because the usage windows
 
 | version | headline |
 |---|---|
+| 2.4.0 | correctness: constructor edges, a rebuild equals a fresh build, C++ dialects and CUDA, Rust/Win32 thread lifecycle, Rust in mixed repositories, reasons for exported functions with no caller, source listings, OKLCH theming |
 | 2.3.0 | one shared MCP daemon per machine behind a thin per-session proxy; LSP-style quiet refresh; impact follows overrides, shared keys and function pointers in struct fields |
 | 2.2.0 | test flowchart with declared failure modes; submodule gitlinks in impact (#75); the declaration gap (#76) |
 | 2.1.0 | wiki comment tool; #72/#73 small items; CMake variables; thread lifecycle; Catch2 cases (#74) |
