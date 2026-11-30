@@ -391,6 +391,7 @@ wiki:
   check: {ears: true}           # opt-in EARS badge on requirement pages; `clew wiki check` notes (never a gate)
   test_pages: linked            # which tests get a page: linked (evidence-named, default) | all | none
   api: ["include/**"]           # public headers: an API reference page per header (off unless declared)
+  source_listing: api           # a numbered, line-anchored source page per file: api (the api files, default) | all | none
   body_lines: 120               # lines of a body bundled on its symbol page; past it, a link to the full source
   test_slices: 1                # master-flow slices drawn on a test page (most steps first); the rest are links
   comments:                     # how a person's wiki comments reach the agent (see Comment to the agent)

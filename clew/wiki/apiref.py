@@ -325,10 +325,14 @@ def _with_definition(
 ## @param symbols Its public symbols.
 ## @param classes Its classes / structs (name, kind, brief).
 ## @return HTML.
+## @param listing Whether the header has a source listing to link each entry to (clew#84).
 ## v2: entropic's PAPI gaps 1-3 (2.0.0)
-## @version 2
+## v3: each entry links to its line in the source listing (clew#84, 2.4)
+## @version 3
 ## @req REQ-DDB-WIKI-053
-def api_html(rel: str, symbols: list[Symbol], classes: list[ClassInfo] = ()) -> str:
+def api_html(
+    rel: str, symbols: list[Symbol], classes: list[ClassInfo] = (), listing: bool = False
+) -> str:
     """CLASS MEMBERS GO UNDER THEIR CLASS (a symbol whose scope names a class declared here); the
     rest by kind; enum values under their enum.
 
@@ -343,11 +347,14 @@ def api_html(rel: str, symbols: list[Symbol], classes: list[ClassInfo] = ()) -> 
     for s in symbols:
         if s.kind == "enumvalue":
             values.setdefault(s.scope, []).append(s)
+    from .listing import listing_name
+
+    source = listing_name(rel) if listing else ""
     parts = [f'<p class="where"><code>{escape(rel)}</code></p>']
     for kind, heading in _SECTIONS:
         items = [s for s in top if s.kind == kind]
         if items:
-            parts.append(f"<h2>{heading}</h2>" + "".join(_entry(s, values) for s in items))
+            parts.append(f"<h2>{heading}</h2>" + "".join(_entry(s, values, source) for s in items))
     info = {c.name: c for c in classes}
     for scope in sorted(class_names):
         members = [s for s in symbols if s.scope == scope]
@@ -357,7 +364,7 @@ def api_html(rel: str, symbols: list[Symbol], classes: list[ClassInfo] = ()) -> 
         brief = f"<p>{escape(c.brief)}</p>" if c and c.brief else ""
         parts.append(
             f'<h2 class="api-class" id="api-{escape(scope)}"><code>{escape(scope)}</code></h2>'
-            f"{brief}{_hierarchy(c)}" + "".join(_entry(s, values) for s in members)
+            f"{brief}{_hierarchy(c)}" + "".join(_entry(s, values, source) for s in members)
         )
     return "".join(parts)
 
@@ -367,9 +374,11 @@ def api_html(rel: str, symbols: list[Symbol], classes: list[ClassInfo] = ()) -> 
 ## @param values Enum name → its values.
 ## @return HTML.
 ## v2: entropic's PAPI gaps 1-3 (2.0.0)
-## @version 2
+## @param source The listing page's name, "" when the header has none.
+## v3: a "source" link to the entry's line in the listing (clew#84)
+## @version 3
 ## @utility
-def _entry(symbol: Symbol, values: dict[str, list[Symbol]]) -> str:
+def _entry(symbol: Symbol, values: dict[str, list[Symbol]], source: str = "") -> str:
     """A FUNCTION-POINTER TYPEDEF IS A HOOK POINT: a type a caller supplies a function for.
 
     @brief Entry.
@@ -380,7 +389,12 @@ def _entry(symbol: Symbol, values: dict[str, list[Symbol]]) -> str:
         if symbol.kind == "typedef" and "(*" in symbol.signature.replace(" ", "")
         else ""
     )
-    head = f'<div class="api-entry" id="api-{escape(symbol.name)}"><p><code>{escape(symbol.signature or symbol.name)}</code>{hook}</p>'
+    link = (
+        f' <a class="src" href="{escape(source)}.html#L{symbol.line}">source</a>'
+        if source and symbol.line
+        else ""
+    )
+    head = f'<div class="api-entry" id="api-{escape(symbol.name)}"><p><code>{escape(symbol.signature or symbol.name)}</code>{hook}{link}</p>'
     if symbol.kind == "macro definition" and symbol.value:
         head += f"<p>Value: <code>{escape(symbol.value)}</code></p>"
     body = "".join(f"<p>{escape(t)}</p>" for t in (symbol.brief, symbol.detail) if t)
@@ -398,10 +412,18 @@ def _entry(symbol: Symbol, values: dict[str, list[Symbol]]) -> str:
 ## @param source The Sphinx source directory.
 ## @return "api", or "" when nothing is declared or no header matched.
 ## v2: passes the declared doc tags (entropic's gaps 1-3, 2.0.0)
+## @param listing Whether the headers have source listings to link to (clew#84).
 ## v3: entropic's audit of 19f439fb (2.0.0)
-## @version 3
+## v4: entries link to their source listing (clew#84, 2.4)
+## @version 4
 ## @req REQ-DDB-WIKI-053
-def api_pages(db: Path, globs: tuple[str, ...], source: Path, tags: tuple[str, ...] = ()) -> str:
+def api_pages(
+    db: Path,
+    globs: tuple[str, ...],
+    source: Path,
+    tags: tuple[str, ...] = (),
+    listing: bool = False,
+) -> str:
     """@brief Write api.md and api-*.md. @return Page name or ""."""
     import re
 
@@ -427,7 +449,7 @@ def api_pages(db: Path, globs: tuple[str, ...], source: Path, tags: tuple[str, .
             "",
             "```{raw} html",
             '<p class="crumbs"><a href="api.html">← API</a></p>',
-            api_html(rel, symbols, classes[rel]),
+            api_html(rel, symbols, classes[rel], listing=listing),
             "```",
             "",
         ]

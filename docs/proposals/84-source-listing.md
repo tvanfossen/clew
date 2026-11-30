@@ -1,6 +1,6 @@
 # #84 A source listing per file in the wiki (PAPI gap 4)
 
-status: approved (owner Q/A 2026-11-29)
+status: landed (2.4)
 milestone: v2.4.0
 
 ## Problem

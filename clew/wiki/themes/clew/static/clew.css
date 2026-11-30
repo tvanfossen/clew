@@ -148,6 +148,10 @@ svg.node-example .a{font:600 11px var(--mono);fill:var(--acc)}svg.node-example p
 section.symbol{border-top:1px solid var(--rule2);padding-top:14px;margin-top:22px}section.symbol h2{border:0;margin:0 0 8px;padding:0}
 pre.sig{white-space:pre-wrap;font-size:13px}p.where{font:12px var(--mono);color:var(--ink2)}
 .near{font-size:14px;margin:6px 0 10px}.near p{margin:2px 0;overflow-wrap:anywhere}pre.body{max-height:420px}
+/* clew#84: a source listing keeps each line on one row and scrolls inside its box, so a line stays beside its number at any width. */
+pre.listing{white-space:pre;overflow-x:auto;overflow-wrap:normal;max-width:100%}
+pre.listing a.ln{color:var(--faint);text-decoration:none;user-select:none}
+pre.listing span:target{background:var(--accbg)}
 /* What a test tests, and Gherkin (round 3, P2a). */
 .test-facts{background:var(--surface);border:1px solid var(--rule2);border-radius:14px;padding:12px 16px;margin:10px 0}
 ul.asserts{margin:0 0 8px;padding-left:18px}ul.asserts code{white-space:pre-wrap}

@@ -130,14 +130,16 @@ _NOT_SEARCHED = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 ## Owner Q/A 2026-11-20: test pages (68% of clew's search postings) leave the main search.
-_UNSEARCHED_PAGES = ("test-",)
+## clew#84 (2.4): source listings, whose whole-file text would dominate the index the same way.
+_UNSEARCHED_PAGES = ("test-", "listing-")
 
 
 ## @brief Make Sphinx's search indexer skip source bodies and diagram text in raw HTML.
 ## @return None.
 ## v1 (2.0.0, P5.1b): measured above; the page output is untouched, only the indexer's copy.
 ## v2: test pages out of the main search (tests category (2.0.0, owner Q/A 2026-11-20))
-## @version 2
+## v3: clew#84: listing pages out of the main search
+## @version 3
 ## @req REQ-DDB-WIKI-022
 def _keep_bodies_out_of_search() -> None:
     """THE INDEXER SEES A STRIPPED COPY, the page keeps every byte: the original raw node is not

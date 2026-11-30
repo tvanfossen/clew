@@ -133,7 +133,8 @@ def build_wiki(
 ## v16: blocks to the requirement pages (W-9)
 ## v17: trace_for (X-2)
 ## v18: #72 items 8 and 12 (2.1)
-## @version 18
+## v19: clew#84: source listings, linked from the API entries
+## @version 19
 ## @utility
 def _build_site(
     repo_root: Path,
@@ -336,7 +337,12 @@ def _build_site(
     ## PAPI (owner Q/A 2026-11-19): the public-API reference, when public headers are declared.
     from .apiref import api_pages
 
-    sections.append(api_pages(db, config.api, source, config.doc_tags))
+    ## clew#84 (2.4): a source listing per file in `wiki.source_listing`'s scope, linked both ways.
+    from .listing import listed_files, listing_pages
+
+    listed = listed_files(db, config, rules)
+    sections.append(api_pages(db, config.api, source, config.doc_tags, listing=bool(listed)))
+    listing_pages(repo_root, listed, source)
     ## #70 (P5.8): the SBOM page, rendered from the repository's own SBOM (never written).
     from .sbom import sbom_page
 

@@ -59,6 +59,8 @@ _TOP = {
     "test_pages",
     ## PAPI (2.0.0, owner Q/A 2026-11-19): the public-header globs the API reference is drawn from.
     "api",
+    ## clew#84 (2.4, owner Q/A 2026-11-29): which files get a source listing: `api` | `all` | `none`.
+    "source_listing",
     ## V6 (2.0.0, owner Q/A 2026-11-20): how many lines of a body a symbol page bundles.
     "body_lines",
     "test_slices",
@@ -338,6 +340,8 @@ class WikiConfig:
     test_pages: str = "linked"
     ## PAPI: public-header globs; () = no API tab (off unless declared).
     api: tuple[str, ...] = ()
+    ## clew#84: `api` (the `wiki.api` files, default), `all` (every indexed source file) or `none`.
+    source_listing: str = "api"
     ## V6: lines of a body bundled on its symbol page; past it, a link to the full source.
     body_lines: int = 120
     ## OWNER Q/A 2026-11-20 (after P6): slices drawn on a test page; the rest are links.
@@ -402,7 +406,8 @@ class WikiConfig:
 ## v26: wiki.test_slices (slice cap (owner Q/A 2026-11-20, after P6))
 ## v27: wiki.comments.deliver (2.1)
 ## v28: #73 small items (2.1): --wiki-config overlay
-## @version 28
+## v29: wiki.source_listing (clew#84, 2.4)
+## @version 29
 ## @req REQ-DDB-WIKI-003
 def load_wiki_config(
     repo_root: Path, config_path: Path | None = None
@@ -457,6 +462,7 @@ def load_wiki_config(
         **_sbom(raw.get("sbom"), problems),
         test_pages=_one_of(raw, "test_pages", TEST_PAGES, problems),
         api=_strings(raw, "api", (), "wiki", problems),
+        source_listing=_one_of(raw, "source_listing", SOURCE_LISTING, problems),
         body_lines=_positive(raw, "body_lines", 120, problems),
         test_slices=_positive(raw, "test_slices", 1, problems),
         comments_deliver=_comments(raw.get("comments"), problems),
@@ -1268,6 +1274,8 @@ def _positive(raw: dict, key: str, default: int, problems: list[str]) -> int:
 
 ## The `test_pages` settings, the first the default.
 TEST_PAGES = ("linked", "all", "none")
+## The `source_listing` settings, the first the default (clew#84).
+SOURCE_LISTING = ("api", "all", "none")
 
 
 ## @brief A key whose value must be one of a fixed set; the first is the default.
