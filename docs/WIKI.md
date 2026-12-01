@@ -345,6 +345,7 @@ wiki:
   adrs: ["docs/adr/*.md"]       # decision records (this is the default)
   entry_point_depth: 2          # every console script / main / thread entry is a flow this deep (0 = off)
   tooling: ["scripts/*", "tools/*"]   # entry points here are grouped as Tooling
+  flows_declared: [docs/flows/*.flow.yaml]   # cross-system flows you write (2.6): see below
   flows:                        # roots you choose, added to the entry points
     - entry: load               # bare name; `qualified:` or `file:` selects one identity
       measured_depth: 6         # per flow; inherits `measured_depth` / `measured_steps` (`max_steps:`)
@@ -451,3 +452,42 @@ WCAG 2 contrast is guaranteed and APCA Lc is computed beside it. A pair under it
 status colours too close, is a build warning that names them. `scripts/theme_tokens.py` prints the
 default theme's derived palette and contrast report; with `--write` it regenerates `clew.css`'s
 tokens, which a test pins to the derivation.
+
+## Declared cross-system flows (2.6)
+
+A derived flow is drawn from the index, so its lanes are files, packages, threads or blocks of
+this one repository. A **declared** flow is a file you write. Its lanes are the systems and actors
+around the repository (an app, a cloud, a device), which no call graph contains. Each file named
+by `wiki.flows_declared` becomes a page under **Flows → Across systems**. It has the same diagram,
+reading-paced player, present mode and Mermaid / PlantUML / DOT exports as a derived flow.
+
+```yaml
+title: Device provisioning
+intent: how a new device is claimed           # optional, shown first
+participants:
+  - {id: app,   kind: actor,  label: Mobile app}   # actor | system | library (this repository)
+  - {id: cloud, kind: system, label: Cloud}
+  - {id: lib,   kind: library}
+  - {id: mcu,   kind: system, label: MCU, box: Device}
+sequence:
+  - step: {from: app, to: cloud, label: POST /provision}
+  - separator: Claim                            # a band in the diagram
+  - step: {from: cloud, to: lib, label: claim, bus: "MQTT:dev/+/claim", context: "op:claim"}
+  - activate: lib
+  - frame:                                      # loop | alt | opt | par | group | critical | break
+      kind: alt
+      label: accepted
+      sequence: [{step: {from: lib, to: mcu, label: write keys}}]
+      else: [{label: refused, sequence: [{step: {from: lib, to: cloud, label: nack, reply: true}}]}]
+  - deactivate: lib
+  - note: {over: [lib, mcu], text: keys never leave the device}
+```
+
+- **The file is checked whole.** An unknown key, an undeclared participant or an unknown kind
+  fails the build with `file:line`.
+- **A declared message implies no return.** Write a reply as its own step with `reply: true`
+  (drawn dashed).
+- **Notes and activation** appear in the exports and are listed on the page; the diagram draws
+  messages and frames.
+- **Steps linked to code.** `bus` and `context` are for linking a step to the code that handles
+  it.

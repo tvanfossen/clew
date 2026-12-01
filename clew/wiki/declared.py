@@ -120,6 +120,8 @@ class Frame:
     label: str
     sequence: tuple[Any, ...]
     branches: tuple[tuple[str, tuple[Any, ...]], ...] = ()
+    ## D2: the frame's line in its file, which the diagram's frame identity needs.
+    line: int = 0
 
 
 ## @brief A declared flow.
@@ -371,7 +373,8 @@ class _Reader:
     ## @brief One frame, with its `else` branches.
     ## @param node Its node.
     ## @return The frame.
-    ## @version 1
+    ## v2: clew#72 D2: a frame keeps its line
+    ## @version 2
     ## @utility
     def frame(self, node: Any) -> Frame:
         """@brief Read a frame. @return Frame."""
@@ -395,6 +398,7 @@ class _Reader:
             self.text(fields.get("label"), "label"),
             self.sequence(fields["sequence"]),
             branches,
+            line=node.start_mark.line + 1,
         )
 
     ## @brief One `else` branch.

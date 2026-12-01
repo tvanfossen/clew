@@ -134,7 +134,8 @@ def build_wiki(
 ## v17: trace_for (X-2)
 ## v18: #72 items 8 and 12 (2.1)
 ## v19: clew#84: source listings, linked from the API entries
-## @version 19
+## v20: clew#72 D2: declared flow pages
+## @version 20
 ## @utility
 def _build_site(
     repo_root: Path,
@@ -231,6 +232,13 @@ def _build_site(
             if s in config.flows:
                 raise
             not_drawn.append((s.entry, s.file or "", str(refused)))
+    ## clew#72 (2.6): declared cross-system flows, each a page beside the derived ones.
+    from .declared_page import declared_flow_page, declared_flows
+
+    pages += [
+        declared_flow_page(d, source, config, commit)
+        for d in declared_flows(repo_root, config.flows_declared)
+    ]
     unmatched = tuple(
         (rel, root)
         for root, (rel, _o) in sorted(traces.items())

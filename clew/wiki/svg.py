@@ -69,6 +69,8 @@ _STYLE = (
     ".seq .self .ca{stroke:var(--ink2,#6A5B4D)}.seq .tip{fill:var(--acc,#3D6B2E)}"
     ".seq .self .tip{fill:var(--ink2,#6A5B4D)}"
     ".seq .ret{stroke:var(--faint,#998874);fill:none;stroke-dasharray:4 4;stroke-width:1.2}"
+    ## clew#72: a declared `reply: true` step is drawn dashed.
+    ".seq g.reply .ca{stroke-dasharray:6 4}"
     ## P5.6: the actor's call into the entry (an SVG <line> has no stroke unless one is given).
     ".seq .enter line{stroke:var(--acc,#3D6B2E);stroke-width:1.6}"
     ## E-17 (UX review, owner Q/A 2026-11-22): frames NEUTRAL — red-brown read as failure.
@@ -266,7 +268,8 @@ class _Layout:
     ## @param segments Drawn step index → the scenario line its band carries.
     ## v2: actor lane (2.0.0, P5.6)
     ## v3: scenario bands (X-1, owner 2026-11-22)
-    ## @version 3
+    ## v4: clew#72: declared lanes are labelled, and declared messages imply no return
+    ## @version 4
     ## @utility
     def __init__(self, flow: Flow, segments: dict[int, str] | None = None) -> None:
         """@brief Lay out. @return None."""
@@ -275,7 +278,10 @@ class _Layout:
         self.seg_y: dict[int, float] = {}
         self.lanes = [lane.id for lane in flow.lanes] or [flow.entry]
         ## P5.6 (owner, round 5): THE ACTOR LANE leads, when the flow names who starts it.
-        self.labels = {lane: lane for lane in self.lanes}
+        ## clew#72: the head reads the lane's LABEL. A derived lane's label is its id, so derived
+        ## diagrams are unchanged; a declared participant's label ("Mobile app") differs from its id.
+        named = {lane.id: lane.label for lane in flow.lanes}
+        self.labels = {lane: named.get(lane) or lane for lane in self.lanes}
         if flow.actor:
             self.lanes.insert(0, _ACTOR_LANE)
             self.labels[_ACTOR_LANE] = flow.actor
@@ -398,13 +404,15 @@ class _Layout:
     ## @param nesting Open activations per lane; decremented.
     ## @param last The step whose group carries the return arrow.
     ## @return The next row.
-    ## @version 1
+    ## v2: clew#72: declared lanes are labelled, and declared messages imply no return
+    ## @version 2
     ## @utility
     def _close(self, i: int, y: float, nesting: dict[str, int], last: int) -> float:
         """@brief Close. @return Row."""
         step = self.flow.steps[i]
         nesting[step.to_lane] -= 1
-        cross = step.from_lane != step.to_lane
+        ## clew#72: a DECLARED message implies no return; a reply is a step of its own.
+        cross = step.from_lane != step.to_lane and self.flow.lane_strategy != "declared"
         self.ret_y[i] = y - _ROW / 2 + (_ROW / 2 if cross else 8)
         if cross:
             self.returns_in.setdefault(last, []).append(i)

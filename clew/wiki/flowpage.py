@@ -497,7 +497,8 @@ def with_values(
 ## v3: a test's flow names its test (`data-test-node`), so the hub can run it traced (P4b).
 ## v4: controls and present dialog (W-3, W-7)
 ## v5: scenario bands in the diagram replace the story list (owner 2026-11-22)
-## @version 5
+## v6: clew#72 D2: per-step marks (a declared reply)
+## @version 6
 ## @utility
 def _block(
     flow: Flow,
@@ -505,6 +506,7 @@ def _block(
     animate: bool,
     node: str = "",
     segments: dict | None = None,
+    marks: dict[int, str] | None = None,
 ) -> str:
     """`<` IS ESCAPED IN THE JSON so no repository text can close the script element.
 
@@ -521,7 +523,7 @@ def _block(
 
     return (
         f'<div class="flow-block"{attr}>{_STYLE}<div class="flow-home">{_controls()}'
-        f'<div class="flow-wrap" data-pz>{flow_svg(flow, animate=animate, segments=segments)}</div></div>'
+        f'<div class="flow-wrap" data-pz>{flow_svg(flow, animate=animate, marks=marks, segments=segments)}</div></div>'
         f'<script type="application/json" class="flow-data">{blob}</script>'
         f"{_SCRIPT}</div>"
     )
@@ -984,6 +986,12 @@ _ROLES = (
         "product",
         "Product",
         "What the shipped code does: console scripts, declared roots, programs.",
+    ),
+    ## clew#72 (2.6): flows the repository declares between itself and the systems around it.
+    (
+        "systems",
+        "Across systems",
+        "Declared flows between this repository and the systems around it (`*.flow.yaml`).",
     ),
     ("threads", "Threads", "Each thread's entry function and what it reaches."),
     ("tooling", "Tooling", "Scripts and harnesses around the product."),

@@ -41,6 +41,8 @@ _TOP = {
     "issues",
     "tooling",
     "adrs",
+    ## clew#72 (2.6): globs of declared cross-system flows (`*.flow.yaml`).
+    "flows_declared",
     "doc_kinds",
     ## R5-CFG C1-C5, C7, C8, W6 (2.0.0): the numbers the build used to assume.
     "measured_depth",
@@ -377,6 +379,8 @@ class WikiConfig:
     adrs: tuple[str, ...] = DEFAULT_ADRS
     ## (glob, kind) pairs: which document is a tutorial, how-to, reference, explanation or agents.
     doc_kinds: tuple[tuple[str, str], ...] = ()
+    ## clew#72 (2.6): globs of declared cross-system flow files.
+    flows_declared: tuple[str, ...] = ()
 
 
 ## @brief Read and validate a repository's `wiki:` section.
@@ -413,7 +417,8 @@ class WikiConfig:
 ## v27: wiki.comments.deliver (2.1)
 ## v28: #73 small items (2.1): --wiki-config overlay
 ## v29: wiki.source_listing (clew#84, 2.4)
-## @version 29
+## v30: wiki.flows_declared (clew#72, 2.6)
+## @version 30
 ## @req REQ-DDB-WIKI-003
 def load_wiki_config(
     repo_root: Path, config_path: Path | None = None
@@ -476,6 +481,7 @@ def load_wiki_config(
         tooling=_strings(raw, "tooling", DEFAULT_TOOLING, "wiki", problems),
         needs=str(requirements["needs"]) if requirements.get("needs") else None,
         adrs=_strings(raw, "adrs", DEFAULT_ADRS, "wiki", problems),
+        flows_declared=_strings(raw, "flows_declared", (), "wiki", problems),
         doc_kinds=_doc_kinds(raw.get("doc_kinds") or {}, problems),
         **_tuning(raw, tests, problems),
     )
