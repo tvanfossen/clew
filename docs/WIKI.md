@@ -491,3 +491,12 @@ sequence:
   messages and frames.
 - **Steps linked to code.** `bus` and `context` are for linking a step to the code that handles
   it.
+
+**From PlantUML.** `clew wiki migrate-puml docs/seq/*.puml --out docs/flows --library lib` writes
+one `*.flow.yaml` per file.
+- It maps participants (with `as` aliases and `box`), messages (`-->` as a reply), the
+  `loop`/`alt`/`else`/`opt`/`par`/`group`/`critical`/`break` frames, notes (one-line and
+  `end note` blocks), `== separators ==`, activation and `title`.
+- `--library` names the participant that is this repository.
+- Any other line fails that file, naming its line, and nothing is written for it. The other files
+  are still converted, and the exit status is 1.

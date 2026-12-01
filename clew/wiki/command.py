@@ -52,7 +52,8 @@ WIKI_COMMAND = "wiki"
 ## v11: #73 small items (2.1): --wiki-config
 ## v12: #72 items 8 and 12 (2.1): --summary
 ## v13: propose-modes (2.2, flowchart F4)
-## @version 13
+## v14: migrate-puml (2.6, clew#72 D3)
+## @version 14
 ## @utility
 def _parser() -> argparse.ArgumentParser:
     """@brief Build the parser. @return Parser."""
@@ -126,6 +127,14 @@ def _parser() -> argparse.ArgumentParser:
     modes.add_argument("--apply", help="write the `accepted` entries of this reviewed draft")
     modes.add_argument("--index")
     modes.add_argument("--repo-root")
+    ## 2.6 (clew#72 D3): PlantUML sequence diagrams to declared flow files, refusing what it cannot map.
+    migrate = sub.add_parser(
+        "migrate-puml",
+        help="convert PlantUML sequence diagrams to *.flow.yaml (fails on any unmapped line)",
+    )
+    migrate.add_argument("files", nargs="+", help="the .puml files")
+    migrate.add_argument("--out", required=True, help="the directory to write *.flow.yaml into")
+    migrate.add_argument("--library", default="", help="the participant id that is this repository")
     diff = sub.add_parser("diff", help="compare two version-keyed builds")
     diff.add_argument("--out", required=True, help="the versioned output root")
     diff.add_argument("old")
@@ -146,7 +155,8 @@ def _parser() -> argparse.ArgumentParser:
 ## v8: `open` (round 3, P5a), dispatched before the parser: it owns its own arguments.
 ## v9: #73 small items (2.1): --wiki-config
 ## v10: propose-modes (2.2, flowchart F4)
-## @version 10
+## v11: migrate-puml, which needs no index (2.6, clew#72 D3)
+## @version 11
 ## @req REQ-DDB-WIKI-001
 def wiki_main(argv: list[str]) -> int:
     """@brief Dispatch a wiki verb. @return Exit status."""
@@ -161,6 +171,8 @@ def wiki_main(argv: list[str]) -> int:
         return _diff(args)
     if args.verb == "trace-run":
         return _trace_run(args)
+    if args.verb == "migrate-puml":
+        return _migrate_puml(args)
     db, repo = _locate(args)
     if getattr(args, "refresh", False):
         from ..refresh_command import refresh_main
@@ -184,6 +196,37 @@ def wiki_main(argv: list[str]) -> int:
         return 2
     sys.stdout.write(text + "\n")
     return 0
+
+
+## @brief Convert PlantUML files to declared flow files (clew#72 D3).
+## @param args Parsed arguments.
+## @return Exit status: 0 every file written, 1 when any file was refused (the others are written).
+## @version 1
+## @req REQ-DDB-WIKI-001
+def _migrate_puml(args: argparse.Namespace) -> int:
+    """A REFUSED FILE WRITES NOTHING, and its refusal names its line. The other files are still
+    written, so a large migration reports every problem in one run rather than the first.
+
+    @brief migrate-puml verb.
+    @return Exit status.
+    """
+    from .migrate_puml import MigrationError, migrate_puml
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    refused = 0
+    for name in args.files:
+        source = Path(name)
+        try:
+            text = migrate_puml(source.read_text(encoding="utf-8"), name, args.library)
+        except (MigrationError, OSError) as exc:
+            sys.stderr.write(f"clew wiki migrate-puml: refused — {exc}\n")
+            refused += 1
+            continue
+        target = out / (source.stem + ".flow.yaml")
+        target.write_text(text, encoding="utf-8")
+        sys.stdout.write(f"{name} -> {target}\n")
+    return 1 if refused else 0
 
 
 ## @brief Print a failure-mode draft, or apply a reviewed one.

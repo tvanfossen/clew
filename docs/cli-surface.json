@@ -195,6 +195,15 @@
      "--svg"
     ]
    },
+   "migrate-puml": {
+    "positionals": [
+     "files"
+    ],
+    "options": [
+     "--library",
+     "--out"
+    ]
+   },
    "propose-modes": {
     "positionals": [],
     "options": [
