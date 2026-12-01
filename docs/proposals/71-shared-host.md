@@ -58,3 +58,22 @@ that model does not cover:
 2. **Builds on the host.** Importing a CI-built index as a cache can come later.
 3. **TLS from a reverse proxy**; clew stays on loopback or a unix socket with bearer tokens.
 4. **A token file with per-repository ACLs.**
+5. (2026-12-01) **Host authentication**: only clone and fetch keep the operator's ssh and
+   credential settings (`gitenv.git_network_argv`). A clone whose own config sets a command-valued
+   key is refused before every fetch. Through plain `git_argv`, an ssh remote failed to run at all
+   ("cannot run : ... unable to fork", measured against git@github.com).
+
+## As built
+- A (f82708bf): every reply names `revision: {commit, dirty}`, stamped at build and fast refresh.
+- B (cbf917ef): `target: <repo>@<rev>` (`clew/mcp_server/revisions.py`). A `--shared` clone per
+  commit, dedup by commit, 5 newest kept, 14 days max.
+- D: `clew host add <remote> [--name]`, `clew host fetch [name]`, `clew host metrics`
+  (`clew/hostrepos.py`, `clew/host_command.py`).
+  - Clones live under `<state>/host/<name>`.
+  - `fetch` checks out the remote's default branch (`origin/HEAD`) detached, and builds that
+    commit's index when it moved or none exists, so the first query after a fetch is warm. Then
+    part B's eviction runs.
+  - One remote's failure is its own row, and the exit status is 1.
+  - Only clone roots are listed: a stray directory, which git would climb out of into an
+    enclosing checkout, never is. Found by hand, when it fetched in the clew checkout itself.
+  - The build's progress goes to stderr, so stdout is one JSON document.

@@ -87,6 +87,16 @@ request text. Read it with `index(action='metrics')` (the last 24 h) or `clew ho
 <hours>`. A window with nothing in it says so instead of reporting zeros, and a stdio server keeps
 no metrics.
 
+A shared host keeps its own clones (2.5, #71 part D). It runs no webhook listener: CI or a cron
+calls `fetch`.
+- `clew host add <remote> [--name NAME]` clones a remote under `<state>/host/<name>` and registers
+  it.
+- `clew host fetch [NAME]` brings each clone to its remote's default branch and builds that commit
+  when it moved.
+
+Clone and fetch use the operator's own ssh and credential settings. A clone whose own config sets a
+command-valued git key is refused (docs/SECURITY.md).
+
 `target` also takes `<repo>@<rev>` (2.5): a branch, a tag or a commit of a registered repository.
 That commit becomes a target of its own:
 - a `--shared` clone checked out detached under the state directory (never a `git worktree`,

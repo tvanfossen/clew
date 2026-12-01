@@ -31,6 +31,11 @@ bug worth reporting:
   also carries `--no-ext-diff`: the empty `diff.external=` alone made git try to run `""`, so
   every diff failed and the gate's impact report was silently empty before 2.0.0); a `Kconfig` is parsed in
   a minimal environment where `$(shell,…)` is refused and recorded rather than executed.
+  ONE EXCEPTION (2.5, owner Q/A 2026-12-01): a shared host's `clew host add` / `clew host fetch`
+  leave `core.sshCommand` and `credential.helper` to the operator's own config, so ssh and private
+  https remotes authenticate (`gitenv.git_network_argv`). Every other command-valued key stays
+  disarmed. Before each fetch, a clone whose own config (includes followed) sets any command-valued
+  key is refused, and nothing is fetched for it.
 - **Every subprocess is bounded.** No call to git, cargo or doxygen can hang a build, a
   pre-commit run or a long-lived MCP server indefinitely.
 - **Gate output and registry paths stay inside their roots.** The gate's full write path is

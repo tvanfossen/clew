@@ -112,6 +112,40 @@ def git_argv(*args: str) -> list[str]:
 
 
 ## The porcelain commands that run an external diff program when one is configured.
+## THE ONE EXCEPTION (owner Q/A 2026-12-01, clew#71 part D): a shared host's `clone` and `fetch`
+## authenticate to remotes, and blanking these two keys made every ssh remote fail ("cannot run :
+## ... unable to fork", measured against git@github.com) and every private https remote unable to
+## authenticate. Only `git_network_argv` leaves them to the operator's own config, and its one caller
+## (`hostrepos`) first refuses a clone whose LOCAL config sets any command-valued key, so the tree
+## still cannot choose a command.
+NETWORK_KEYS: tuple[str, ...] = ("core.sshCommand", "credential.helper")
+
+
+## @brief `git_argv` for clone and fetch: the operator's ssh and credential settings kept.
+## @param args The git arguments, without the leading `git`.
+## @return The argv, every other command-valued key still disarmed.
+## @version 1
+## @req REQ-DDB-CONFIG-001
+def git_network_argv(*args: str) -> list[str]:
+    """BUILT FROM `git_argv`, NOT BESIDE IT, so a key added to the disarmed list is disarmed here
+    too; only the `-c` pairs for `NETWORK_KEYS` are taken out.
+
+    @brief The network-operation argv.
+    @return The argv.
+    """
+    argv = git_argv(*args)
+    dropped = {f"{key}=" for key in NETWORK_KEYS}
+    out: list[str] = []
+    index = 0
+    while index < len(argv):
+        if argv[index] == "-c" and index + 1 < len(argv) and argv[index + 1] in dropped:
+            index += 2
+            continue
+        out.append(argv[index])
+        index += 1
+    return out
+
+
 _EXT_DIFF_COMMANDS = frozenset(("diff", "log", "show"))
 
 
