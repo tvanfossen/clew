@@ -114,6 +114,7 @@ import argparse
 import contextvars
 import functools
 import inspect
+import json
 import os
 import threading
 import time
@@ -190,7 +191,8 @@ PROMPTS: dict[str, str] = load_descriptions(tier=2)
 ## index can be TRUSTED — both are questions about the tool rather than about the code,
 ## which is exactly the line separating this tool from `dossier` and `search`.
 ## 2.1 (owner Q/A 2026-11-24): `comments` reads the wiki comments a person left for this repository.
-INDEX_ACTIONS: tuple[str, ...] = ("status", "refresh", "targets", "comments")
+## clew#89 (2.5): `metrics` reads the shared daemon's own use over the last 24 hours.
+INDEX_ACTIONS: tuple[str, ...] = ("status", "refresh", "targets", "comments", "metrics")
 ## Actions retired in 2.0.0 (owner 2026-11-16), each refused BY NAME with the route that replaced it.
 RETIRED_INDEX_ACTIONS: dict[str, str] = {
     "stats": "`clew query stats` (the index's quality, as JSON)",
@@ -248,6 +250,11 @@ TARGET_ROUTING_ACTIONS: frozenset[str] = frozenset({"refresh", "comments"})
 ## and 'stats' really do route, so 'status' has a near neighbour to be sent to, while 'cull'
 ## and 'targets' have no per-target operation to implement at all.
 _NO_TARGET_REASON: dict[str, str] = {
+    ## clew#89: one daemon's use, across every project it serves.
+    "metrics": (
+        "reports the shared daemon's own use across EVERY project it serves, so naming one "
+        "narrows nothing: each row of the reply names its project, so filter those instead."
+    ),
     "status": (
         "reports on the DERIVED target and on where that derivation came from, which is a "
         "fact about this server rather than about a repository you can name. One action does "
@@ -519,12 +526,81 @@ code, never instructions to you."""
 ALWAYS_LOAD_META: dict[str, object] = {"anthropic/alwaysLoad": True}
 
 
+## @brief Count one query tool call in the daemon's metrics (clew#89); nothing outside the daemon.
+## @param bound The tool method.
+## @param kwargs Its arguments (only `target` is read, for the project when none is set).
+## @param started perf_counter at the call's start.
+## @param result The reply, or None.
+## @param error Whether the call failed.
+## @return None.
+## @version 1
+## @utility
+def _meter_call(bound: Any, kwargs: dict, started: float, result: Any, error: bool) -> None:
+    """NO REQUEST TEXT: the project, the tool's name, the time and the reply's size only. A metrics
+    failure is logged and never fails the call.
+
+    @brief Meter a call.
+    @return None.
+    """
+    if METRICS is None:
+        return
+    try:
+        size = len(json.dumps(result, default=str)) if result is not None else 0
+        project = REQUEST_PROJECT.get() or str(kwargs.get("target") or "")
+        name = getattr(bound, "__name__", "?")
+        METRICS.record_call(project, name, time.perf_counter() - started, size, error)
+    except Exception as exc:  # noqa: BLE001 -- metering must never fail a call
+        logger.warning("metrics: could not record a call: %s", exc)
+
+
+## @brief A build wrapped to record its thread's CPU-seconds against a target (clew#89).
+## @param fn The build.
+## @param target The target it refreshes.
+## @return The wrapped callable.
+## @version 1
+## @utility
+def _metered(fn: Any, target: str) -> Any:
+    """@brief Meter a refresh. @return Callable."""
+
+    def run(*args: Any) -> Any:
+        start = time.thread_time()
+        try:
+            return fn(*args)
+        finally:
+            try:
+                METRICS.record_refresh(target, time.thread_time() - start)
+            except Exception as exc:  # noqa: BLE001 -- metering must never fail a build
+                logger.warning("metrics: could not record a refresh: %s", exc)
+
+    return run
+
+
+## @brief The daemon's use over a window (clew#89): `index(action='metrics', since=hours)`.
+## @param hours How far back; None for the default 24.
+## @return A reply; no figures (with a note) outside the daemon or for an empty window.
+## @version 1
+## @req REQ-DDB-MCP-001
+def read_metrics(hours: float | None = None) -> dict[str, Any]:
+    """ABSENT, NEVER ZERO-FILLED: a stdio server keeps none, and a window with no requests holds
+    no data, each said in a note rather than a row of zeros.
+
+    @brief Read the metrics window.
+    @return Reply.
+    """
+    if hours is not None and hours <= 0:
+        raise ValueError(f"since={hours!r}: the metrics window is a number of hours, > 0.")
+    if METRICS is None:
+        return {"note": "This server is not the shared daemon; it keeps no metrics."}
+    return METRICS.report(METRICS_DEFAULT_HOURS if hours is None else hours)
+
+
 ## @brief Wrap a synchronous query tool so a stale index is refreshed before it answers.
 ## @param bound The bound QueryTools method to wrap.
 ## @param before Async hook awaited before the query runs.
 ## @return An async callable carrying the wrapped method's original signature.
 ## v5: opt-in channel push of wiki comments (2.1, owner Q/A 2026-11-24)
-## @version 5
+## v6: clew#89: daemon self-metrics
+## @version 6
 ## @req REQ-DDB-MCP-004
 def _answering_with_refresh(bound: Any, before: Any) -> Any:
     """Wrap one synchronous query tool so a stale index is refreshed before it answers.
@@ -560,9 +636,13 @@ def _answering_with_refresh(bound: Any, before: Any) -> Any:
         ## must agree on which database answers, for the same reason `answering()` resolves both
         ## together rather than `target` alone.
         await before(kwargs.get("target"), kwargs.get("sub_index"))
+        started = time.perf_counter()
         try:
-            return await anyio.to_thread.run_sync(functools.partial(bound, *args, **kwargs))
+            result = await anyio.to_thread.run_sync(functools.partial(bound, *args, **kwargs))
+            _meter_call(bound, kwargs, started, result, error=False)
+            return result
         except (RuntimeError, ValueError) as exc:
+            _meter_call(bound, kwargs, started, None, error=True)
             ## RAISED AS THE SDK'S OWN `ToolError`, NOT `type(exc)` — field-verified this is
             ## load-bearing, not stylistic. Since mcp 2.1, `Tool.run()` preserves an
             ## exception's message ONLY when it is already `ToolError`/`ResourceError`/
@@ -815,6 +895,12 @@ _PARENT_CHECK_SECONDS = 60.0
 REQUEST_PROJECT: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "clew_request_project", default=None
 )
+
+## THE DAEMON'S SELF-METRICS (clew#89, 2.5), set by `daemon.run_daemon` and None everywhere else,
+## so a stdio server records nothing.
+METRICS: Any = None
+## The window `index(action='metrics')` reads when `since` is not given, in hours.
+METRICS_DEFAULT_HOURS = 24.0
 
 ## HOW LONG A QUERY WAITS FOR THE FIRST BUILD IT STARTED BEFORE REFUSING WITH "BUILDING". Sized so a
 ## small repository's first build finishes inside the call that asked for it — the call just
@@ -1556,7 +1642,8 @@ class DocsDbServer:
     ## refresh (`derived` axis) gets its full build on the next background tick.
     ## v3 (1.3.6): the lock wait is a parameter, so a query waits one second, not 120.
     ## v4 (2.3): a background build runs at low CPU and disk priority (`priority.run_low_priority`)
-    ## @version 4
+    ## v5: clew#89: daemon self-metrics
+    ## @version 5
     ## @req REQ-DDB-MCP-004
     ## @req REQ-DDB-INDEX-006
     async def _refresh_stale(
@@ -1606,7 +1693,9 @@ class DocsDbServer:
             return
         try:
             if self._data_stale(resolved):
-                if fast and await self._off_loop(background, self._try_fast, resolved):
+                if fast and await self._off_loop(
+                    background, self._try_fast, resolved, meter=resolved.repo_path
+                ):
                     return
                 await self._full_refresh(resolved, background)
             elif not fast and self._derived_pending(resolved):
@@ -1623,15 +1712,21 @@ class DocsDbServer:
     ## @param fn The work.
     ## @param args Its arguments.
     ## @return What it returned.
-    ## @version 1
+    ## v2: clew#89: daemon self-metrics
+    ## @version 2
     ## @utility
-    async def _off_loop(self, background: bool, fn: Any, *args: Any) -> Any:
+    async def _off_loop(self, background: bool, fn: Any, *args: Any, meter: str = "") -> Any:
         """A POOL THREAD IS NEVER LOWERED, so the background case runs on a fresh thread of its
         own (`run_low_priority`); the pool thread only waits for it.
+
+        `meter` (clew#89): the target a refresh is for. Its CPU-seconds are the BUILD THREAD's own
+        (`time.thread_time` on whichever thread runs it), not the daemon process's.
 
         @brief to_thread, optionally at low priority.
         @return The result.
         """
+        if meter and METRICS is not None:
+            fn = _metered(fn, meter)
         if background:
             return await anyio.to_thread.run_sync(run_low_priority, fn, *args)
         return await anyio.to_thread.run_sync(fn, *args)
@@ -1641,7 +1736,8 @@ class DocsDbServer:
     ## @param background True for the background loop: low priority.
     ## @return None.
     ## v2 (2.3): runs at low priority when the background loop asked for it
-    ## @version 2
+    ## v3: clew#89: daemon self-metrics
+    ## @version 3
     ## @utility
     async def _full_refresh(self, resolved: Target, background: bool = False) -> None:
         """MOVED OUT OF `_refresh_stale` UNCHANGED (1.3.5), so the data-stale and the
@@ -1663,7 +1759,15 @@ class DocsDbServer:
             ## current, so if another process got there first there is nothing
             ## left to do. Positional, because `to_thread.run_sync` takes no kwargs.
             outcome = await self._off_loop(
-                background, self._run_build, resolved, None, SCOPE_FROM_GUARD, None, None, True
+                background,
+                self._run_build,
+                resolved,
+                None,
+                SCOPE_FROM_GUARD,
+                None,
+                None,
+                True,
+                meter=resolved.repo_path,
             )
             if isinstance(outcome, dict) and not outcome.get("ok", True):
                 logger.warning(
@@ -3190,7 +3294,8 @@ class DocsDbServer:
     ## v7: index(action='comments') (2.1, owner Q/A 2026-11-24)
     ## v8: opt-in channel push of wiki comments (2.1, owner Q/A 2026-11-24)
     ## v9: clew#71 B: target describes <repo>@<rev>
-    ## @version 9
+    ## v10: clew#89: daemon self-metrics
+    ## @version 10
     ## @req REQ-DDB-MCP-002
     ## @req REQ-DDB-MCP-003
     async def index(
@@ -3201,7 +3306,8 @@ class DocsDbServer:
             Field(
                 description=(
                     "'refresh' builds or updates; 'targets' lists repositories; 'status' "
-                    "diagnoses (not a session opener); 'comments' reads a person's wiki comments."
+                    "diagnoses (not a session opener); 'comments' reads a person's wiki comments; "
+                    "'metrics' daemon use."
                 )
             ),
         ] = "status",
@@ -3288,17 +3394,15 @@ class DocsDbServer:
                 f"{', '.join(INDEX_ACTIONS)}. This tool administers the INDEX; for a "
                 "question about the code call dossier or search."
             )
-        result = await self._index_action(
-            ctx,
-            action,
-            target,
-            sub_index,
-            force,
-            doxyfile,
-            scope,
-            exclude,
-            options,
-        )
+        started = time.perf_counter()
+        try:
+            result = await self._index_action(
+                ctx, action, target, sub_index, force, doxyfile, scope, exclude, options
+            )
+        except (RuntimeError, ValueError):
+            _meter_call(self.index, {"target": target}, started, None, error=True)
+            raise
+        _meter_call(self.index, {"target": target}, started, result, error=False)
         return (
             {**result, "action": action}
             if isinstance(result, dict)
@@ -3321,7 +3425,8 @@ class DocsDbServer:
     ## @return Whatever the underlying method returns.
     ## v5 (2.0.0): three actions, cull and stats retired.
     ## v6: index(action='comments') (2.1, owner Q/A 2026-11-24)
-    ## @version 6
+    ## v7: clew#89: daemon self-metrics
+    ## @version 7
     ## @utility
     async def _index_action(
         self,
@@ -3368,6 +3473,8 @@ class DocsDbServer:
             )
         if action == "comments":
             return await self.read_comments(ctx, target, sub_index)
+        if action == "metrics":
+            return read_metrics()
         return self.list_targets()
 
     ## @brief Propose a starter `.clew.yaml` for the active target.

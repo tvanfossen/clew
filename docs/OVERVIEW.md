@@ -78,6 +78,15 @@ index reads them). An index built before 2.5, or outside a git checkout, carries
 all. On a shared host, that is how an agent tells the developer's tree has moved on from what the
 server sees.
 
+The shared daemon counts its own use (2.5, #89):
+- per project and tool: requests, latency, reply bytes and errors;
+- per target: refreshes and their CPU-seconds.
+
+It keeps 7 days of per-minute buckets in `metrics.sqlite` (0600) beside `daemon.json`, holding no
+request text. Read it with `index(action='metrics')` (the last 24 h) or `clew host metrics --since
+<hours>`. A window with nothing in it says so instead of reporting zeros, and a stdio server keeps
+no metrics.
+
 `target` also takes `<repo>@<rev>` (2.5): a branch, a tag or a commit of a registered repository.
 That commit becomes a target of its own:
 - a `--shared` clone checked out detached under the state directory (never a `git worktree`,

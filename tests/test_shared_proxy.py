@@ -155,3 +155,45 @@ def test_the_plugin_runs_the_proxy() -> None:
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
     args = plugin["mcpServers"]["clew"]["args"]
     assert args[-1] == "clew-proxy" and any(a.startswith("clew-trace==") for a in args), args
+
+
+def test_the_daemon_counts_two_sessions_requests_per_project(tmp_path: Path, rich_db: Path) -> None:
+    """@brief clew#89 end to end: two proxies for two projects send 3 and 2 dossier calls through one
+    daemon, and `clew host metrics` reports exactly those counts per project.
+    """
+    env, home, alpha = _session(tmp_path, rich_db)
+    beta = tmp_path / "beta"
+    beta.mkdir()
+    target = st.TargetRegistry(home).register(beta)
+    Path(target.db_path).write_bytes(rich_db.read_bytes())
+    sent = {str(alpha): 3, str(beta): 2}
+    for project, count in sent.items():
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "clew_proxy"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env={**env, "CLAUDE_PROJECT_DIR": project},
+            cwd=ROOT,
+        )
+        try:
+            assert "result" in _exchange(proc, INIT)
+            for n in range(count):
+                assert "result" in _exchange(proc, {**CALL, "id": 10 + n})
+        finally:
+            proc.stdin.close()
+            proc.wait(timeout=20)
+    printed = subprocess.run(
+        [sys.executable, "-m", "clew", "host", "metrics"],
+        env=env,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    rows = json.loads(printed.stdout)["calls"]
+    counted = {r["project"]: r["count"] for r in rows if r["tool"] == "dossier"}
+    assert counted == sent, rows
+    _wait_gone(home)

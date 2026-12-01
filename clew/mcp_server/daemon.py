@@ -267,7 +267,8 @@ async def run_daemon(
 ## @param directory The daemon directory (its lock is held).
 ## @param idle Idle lifetime in seconds.
 ## @return None.
-## @version 1
+## v2: clew#89: daemon self-metrics: the daemon opens its metrics store
+## @version 2
 ## @utility
 async def _serve_locked(
     mcp: Any, state: Any, interval: float, directory: Path, idle: float
@@ -296,6 +297,11 @@ async def _serve_locked(
     _write_info(directory, listener.getsockname()[1], token)
     ## A DAEMON HAS NO CLIENT PROCESS: it is detached on purpose, so no parent check applies.
     state._parent = None
+    ## clew#89: the daemon, and only the daemon, counts its own use.
+    from . import server as _server
+    from .metrics import Metrics
+
+    _server.METRICS = Metrics(directory)
     logger.info("clew daemon %s on 127.0.0.1:%d", clew_version(), listener.getsockname()[1])
     async with manager.run(), anyio.create_task_group() as tg:
         if interval > 0:

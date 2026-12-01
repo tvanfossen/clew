@@ -263,6 +263,8 @@ REFRESH_COMMAND = "refresh"
 WIKI_COMMAND = "wiki"
 ## `cull` sweeps aged and version-stale databases (2.0.0: the retired `index(action='cull')`).
 CULL_COMMAND = "cull"
+## `host` holds the shared host's operator verbs (2.5, clew#71 / clew#89); `host_command.HOST_COMMAND`.
+HOST_COMMAND = "host"
 
 ## The `build_meta` section carrying the scope decision, and the key inside it that
 ## records what the OPERATOR removed — kept apart from `scope.excludes`, which is
@@ -445,7 +447,8 @@ def _resolve_output(args: argparse.Namespace) -> None:
 ## @brief Construct the argparse.ArgumentParser for the build script.
 ## v20 (2.0.0): the epilog lists `query`, `refresh`, `wiki` and `cull` too.
 ## v21: hard cut of doxygen-guard priors (2.0.0, PG4)
-## @version 21
+## v22: clew#89: help lists clew host
+## @version 22
 ## @req REQ-DDB-CLI-001
 ## @return Configured ArgumentParser with all build-script CLI arguments registered.
 def _build_argparser() -> argparse.ArgumentParser:
@@ -494,6 +497,7 @@ def _build_argparser() -> argparse.ArgumentParser:
             f"  {REFRESH_COMMAND:<10}bring an index current after an edit\n"
             f"  {WIKI_COMMAND:<10}build or check the wiki\n"
             f"  {CULL_COMMAND:<10}delete aged and version-stale index databases\n"
+            f"  {HOST_COMMAND:<10}shared-host commands: `clew host metrics`\n"
             f"\nRun `clew <command> --help` for a command's own options.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -3980,7 +3984,8 @@ def _stamp_refresh_metrics(
 ## v19 (1.3.5): dispatches `clew refresh`, the two-tier refresh.
 ## v20 (1.4.0): dispatches `clew wiki`.
 ## v21 (2.0.0): dispatches `clew cull` (the retired `index(action='cull')`).
-## @version 21
+## v22: clew#89: dispatches clew host
+## @version 22
 ## @req REQ-DDB-CLI-001
 def main() -> None:
     """Entry point — parse args, run doxygen, optionally enrich.
@@ -4051,6 +4056,10 @@ def main() -> None:
         from .cull_command import cull_main
 
         sys.exit(cull_main(sys.argv[2:]))
+    if sys.argv[1:2] == [HOST_COMMAND]:
+        from .host_command import host_main
+
+        sys.exit(host_main(sys.argv[2:]))
     args = _build_argparser().parse_args()
     _configure_logging(args.verbose)
     _resolve_output(args)

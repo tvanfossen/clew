@@ -1,6 +1,6 @@
 # #89 The shared daemon counts its own use
 
-status: approved (owner Q/A 2026-11-30)
+status: landed (2.5)
 milestone: v2.5.0
 
 ## Problem
@@ -41,3 +41,29 @@ sent; overhead per request is measured, with a target well under 1 ms.
 ## Decisions (owner Q/A 2026-11-30)
 1. Read back through `index(action='metrics')` and a `clew host metrics` command.
 2. Kept 7 days in per-minute buckets.
+3. (owner Q/A 2026-12-01) `index(action='metrics')` reports a FIXED 24 h; `clew host metrics --since
+   <hours>` takes any window. A `since` parameter measured 9,930 bytes of served tool surface against
+   the 2.0.0 ceiling of 9,826 (tests/test_surface_2_0.py); the action alone measures 9,814.
+
+## As built
+- `clew/mcp_server/metrics.py`: `Metrics` (one connection, one lock), `record_call`,
+  `record_refresh`, `window`, `report`. `metrics.sqlite` is created 0600, its WAL side files too.
+- Calls are counted in the query-tool wrapper (`server._answering_with_refresh`) and around `index`,
+  as tool name, project (the request's, else its `target`), latency, reply JSON bytes and an error
+  flag. A metering failure is logged and never fails the call.
+- Refresh CPU-seconds are `time.thread_time()` on the build's own thread (`server._metered`, through
+  `_off_loop`), for both the fast tier and the full build.
+- Only the daemon sets `server.METRICS` (`daemon._serve_locked`); a stdio server keeps nothing and
+  says so.
+- `clew host metrics [--since HOURS]` (`clew/host_command.py`) reads the daemon directory of this
+  clew version and never creates the file.
+
+## Measured
+- Overhead, `.claude/tmp/r5/metrics_overhead.py` (2,000 `_meter_call`s, about 8 KB replies, two
+  projects and two tools, a fresh store on this machine's disk, load 0.6). The default rollback
+  journal gave a 4.107 ms median and 6.897 ms p95, because every commit fsyncs. With WAL and
+  `synchronous=NORMAL` it is a 0.054 ms median and 0.060 ms p95 (max 13.6 ms, one checkpoint).
+  2,000 of 2,000 calls were counted.
+- Counts: `tests/test_shared_proxy.py::test_the_daemon_counts_two_sessions_requests_per_project`.
+  Two proxies for two projects send 3 and 2 dossier calls through one real daemon, and `clew host
+  metrics` reports {alpha: 3, beta: 2}.

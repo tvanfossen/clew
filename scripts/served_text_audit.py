@@ -61,6 +61,7 @@ RUNTIME_SERVED_MODULES = (
 ## entry is a failure instead of a silent narrowing.
 PLUMBING_MODULES = {
     "clew/mcp_server/__init__.py": "re-exports only",
+    "clew/mcp_server/metrics.py": "stores counts and times; serves no text (clew#89)",
     "clew/mcp_server/__main__.py": "entry point",
     "clew/mcp_server/_sdk.py": "SDK compatibility shims",
     "clew/mcp_server/emptiness.py": "alias of clew.query.emptiness (moved in 1.3.1); no text",
