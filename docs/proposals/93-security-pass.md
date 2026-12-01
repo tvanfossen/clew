@@ -1,6 +1,6 @@
 # #93 Security pass before the 3.0.0 grid
 
-status: proposed
+status: approved (owner Q/A 2026-12-01, as written)
 milestone: v3.0.0
 
 ## Problem
