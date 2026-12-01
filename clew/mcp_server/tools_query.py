@@ -1566,7 +1566,8 @@ class QueryTools:
     ## v16 (1.3.7): serves the compact neighbour shape when `CLEW_WIRE=compact`.
     ## v17 (1.3.10): an over-cap list answers the first eight and names the rest.
     ## v18: a found function's reply gains `wiki_url` while the wiki hub runs (round 3, P4c-2a).
-    ## @version 18
+    ## v19: clew#71 B: target describes <repo>@<rev>
+    ## @version 19
     ## @req REQ-DDB-MCP-003
     ## @req REQ-DDB-QUERY-010
     def dossier(
@@ -1621,7 +1622,7 @@ class QueryTools:
         ] = None,
         target: Annotated[
             str | None,
-            Field(description="Repo root or slug; omit for the default."),
+            Field(description="Repo root, slug, or `repo@rev`."),
         ] = None,
         sub_index: Annotated[
             str | None,
@@ -1897,7 +1898,8 @@ class QueryTools:
     ## @param target Repo root or slug to answer from; omit for the server's derived target.
     ## @return The corpus's own envelope: ranked rows for a text corpus, the inventory object for a layer corpus.
     ## v9: `limit` says a cut is disclosed with its total (2.0.0, T1).
-    ## @version 9
+    ## v10: clew#71 B: target describes <repo>@<rev>
+    ## @version 10
     ## @req REQ-DDB-MCP-003
     def search(
         self,
@@ -1929,7 +1931,7 @@ class QueryTools:
         ] = 25,
         target: Annotated[
             str | None,
-            Field(description="Repo root or slug; omit for the default."),
+            Field(description="Repo root, slug, or `repo@rev`."),
         ] = None,
         sub_index: Annotated[
             str | None,

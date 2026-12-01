@@ -78,6 +78,14 @@ index reads them). An index built before 2.5, or outside a git checkout, carries
 all. On a shared host, that is how an agent tells the developer's tree has moved on from what the
 server sees.
 
+`target` also takes `<repo>@<rev>` (2.5): a branch, a tag or a commit of a registered repository.
+That commit becomes a target of its own:
+- a `--shared` clone checked out detached under the state directory (never a `git worktree`,
+  which would write into the repository's own `.git`), built on first use like any repository;
+- shared by every session asking for the same commit, however it is named;
+- the 5 most recently used per repository are kept, and any unused for 14 days is evicted.
+An unknown revision is refused by name.
+
 Reads are live: query tools open the database per call. Writes are refused when the server
 process predates its own source, because a build through stale logic can silently drop whole
 layers and then report success.

@@ -148,6 +148,7 @@ from .descriptions import load_descriptions
 from .freshness import code_identity, notices, refused, stale_code_refusal
 from .priority import run_low_priority
 from .routing import RepoIndexes, repo_indexes, unbuilt_refusal
+from .revisions import revision_target, split_revision
 from .state import (
     PROJECT_DIR_ENV,
     ROOTS_DEPRECATED_IN,
@@ -2158,7 +2159,8 @@ class DocsDbServer:
     ## @param target Repo root path, or a slug from `list_targets`.
     ## @param sub_index Name of the part to read, or None for the whole repository.
     ## @return The Target it names.
-    ## @version 6
+    ## v7: clew#71 B: <repo>@<rev> resolves to that commit's target
+    ## @version 7
     ## @req REQ-DDB-MCP-001
     def resolve_target(self, target: str, sub_index: str | None = None) -> Target:
         """THREE SPELLINGS OF ONE REPOSITORY, resolved to one record. The registry is
@@ -2186,6 +2188,16 @@ class DocsDbServer:
         @return The resolved Target.
         @version 6
         """
+        ## clew#71 part B: `<repo>@<rev>` is the index of that commit. The repository part resolves
+        ## by every rule below; a string with an `@` that already names a target (a slug, a real
+        ## directory) is that target, never split.
+        repo, rev = split_revision(target)
+        if (
+            rev is not None
+            and not Path(target).expanduser().is_dir()
+            and not any(target == t.slug for t in self.registry.targets())
+        ):
+            return revision_target(self.resolve_target(repo, sub_index), rev, self.registry.home)
         known = self.registry.targets()
         ## THE SLUG FIRST, because it is unique and it is a string this server handed the
         ## caller — `list_targets`/`status` report it, and a caller who echoes it back must be
@@ -3177,7 +3189,8 @@ class DocsDbServer:
     ## as a `targets` filter and only ever read by `cull`).
     ## v7: index(action='comments') (2.1, owner Q/A 2026-11-24)
     ## v8: opt-in channel push of wiki comments (2.1, owner Q/A 2026-11-24)
-    ## @version 8
+    ## v9: clew#71 B: target describes <repo>@<rev>
+    ## @version 9
     ## @req REQ-DDB-MCP-002
     ## @req REQ-DDB-MCP-003
     async def index(
@@ -3194,7 +3207,7 @@ class DocsDbServer:
         ] = "status",
         target: Annotated[
             str | None,
-            Field(description="Repo root or slug; omit for the default."),
+            Field(description="Repo root, slug, or `repo@rev`."),
         ] = None,
         sub_index: Annotated[
             str | None,
