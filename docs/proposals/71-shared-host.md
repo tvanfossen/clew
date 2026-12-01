@@ -1,0 +1,60 @@
+# #71 A shared host: indexes served to agents on a shared machine, by repository and revision
+
+status: approved (owner Q/A 2026-11-30)
+milestone: v2.5.0
+
+## Problem
+clew serves one developer on one machine. 2.3 made that one daemon per machine, behind a stdio
+proxy per session, with targets addressed by checkout path. A shared inference host has needs
+that model does not cover:
+- several users, and several revisions of one repository, queried at the same time;
+- server-side agents (CI- or PR-triggered) with no developer client;
+- answers that must say which revision they are from, since a host sees only pushed state;
+- access limited to the repositories a token is allowed.
+
+## Change, in five parts, each landing on its own
+- **A. The freshness contract.** Every reply names the revision its index answers from: the
+  commit the index was built at, and whether the working tree was dirty. It is an additive key,
+  useful locally at once, and the base the other parts stand on.
+- **B. (repository, revision) targets.** `target: <repo>@<rev>` serves that revision. The daemon
+  keeps a worktree per commit under its state directory, from a registered repository, and
+  builds its index on first use. Indexes are deduplicated by commit, so every session asking for
+  the same revision shares one, and evicted by age and count (both configurable, the
+  `index(action='cull')` rules extended). A repository's identity is its normalised remote URL
+  when it has one, else its path.
+- **#89 (its own issue).** The daemon counts its own use, the primary data for D and the 3.0.0
+  field soak.
+- **D. Host lifecycle.** `clew host add <remote>` registers a repository, `clew host fetch`
+  brings it current and builds new revisions on demand (CI or a cron calls it; no webhook
+  listener in clew), and eviction runs on the same rules as B.
+- **C. Network transport.** clew keeps binding loopback, or a unix socket. A reverse proxy
+  (caddy or nginx, configuration documented) provides TLS and the public listener. Every request
+  carries a bearer token from a 0600 host token file, which maps each token to the repositories
+  it may query (issued with `clew host token`). A query for any other repository is refused, by
+  name, as unknown, so the refusal reveals nothing.
+
+## Not changed
+- Local stdio use is unchanged: one developer with a local agent works exactly as in 2.3.
+- No TLS or certificate handling inside clew.
+- No identity provider.
+- Served keys are additive only (a major release only if unavoidable, owner).
+
+## Tests (RED first, per part)
+- A: a reply carries `revision {commit, dirty}`; an index built from a dirty tree says so; an
+  index from before 2.5 has no key (absent, not empty).
+- B: two sessions asking for `repo@<sha>` share one index; a second revision gets its own;
+  eviction leaves the newest N; an unknown revision is refused by name.
+- C: a token outside a repository's ACL is refused as unknown; the token file must be 0600.
+- D: `host add` / `host fetch` on a local bare repository builds the new head; nothing is
+  fetched for an unchanged head.
+
+## Measurement
+- Per part, through the real daemon.
+- B: index reuse across two clients; build time per new revision on a 4-repo set.
+- C: the reverse-proxy recipe exercised end to end on loopback (caddy in a container).
+
+## Decisions (owner Q/A 2026-11-30)
+1. **One daemon, many targets**: the 2.3 daemon is extended, not a router.
+2. **Builds on the host.** Importing a CI-built index as a cache can come later.
+3. **TLS from a reverse proxy**; clew stays on loopback or a unix socket with bearer tokens.
+4. **A token file with per-repository ACLs.**

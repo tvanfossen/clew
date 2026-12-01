@@ -1317,7 +1317,8 @@ class QueryTools:
     ## `found` is unchanged: a hint is an extra field on a negative.
     ## v10 (1.4.0 grid): the note no longer says "call status" — this reply already carries
     ## `staleness` when the index is stale; 29 status calls in 126 index-arm cells followed it.
-    ## @version 10
+    ## v11: clew#71 A: the reply names the revision its index answers from
+    ## @version 11
     ## @utility
     def _answered(
         self,
@@ -1399,6 +1400,10 @@ class QueryTools:
         ## `_shrink_to_budget` trims to `RESPONSE_BUDGET_BYTES - _LIMITED_BLOCK_ALLOWANCE`,
         ## and a path plus a key is a rounding error against that 1,800-byte headroom.
         out["target"] = self._target_name(answering)
+        ## clew#71 part A: the commit this index answers from, and whether the tree was dirty.
+        revision = revision_of(answering.db) if answering is not None else None
+        if revision is not None:
+            out["revision"] = revision
         ## PRESENT WHENEVER A SUB-INDEX ANSWERED, named or defaulted (gh#48). It used to be
         ## stamped only when the caller NAMED one, so a bare call answered from first-party read
         ## exactly like a whole-repository answer. Absent — not `null` — for a whole-repository
@@ -2298,3 +2303,35 @@ CORPORA: dict[str, Callable[[QueryTools, str, int, str | None, str | None], dict
     "threads": QueryTools._search_threads,
     "config": QueryTools._search_config,
 }
+
+
+## @brief The revision an index answers from (clew#71 part A).
+## @param db The index.
+## @return {"commit": sha, "dirty": bool}, or None when the index records none (built before 2.5,
+##         or not from a git checkout): absent, never empty.
+## @version 1
+## @req REQ-DDB-MCP-001
+def revision_of(db: Path | str) -> dict[str, object] | None:
+    """A SERVER-SIDE INDEX SEES ONLY WHAT WAS THERE WHEN IT WAS BUILT, so a reply says which commit
+    that was, and whether the tree held uncommitted changes, letting an agent tell when the
+    developer's tree has moved on. Read per reply: one lookup in a small key/value table.
+
+    @brief Revision of an index.
+    @return Mapping or None.
+    """
+    import sqlite3
+
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            rows = dict(
+                conn.execute("SELECT key, value FROM build_meta WHERE key LIKE 'revision.%'")
+            )
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    commit = rows.get("revision.commit")
+    if not commit:
+        return None
+    return {"commit": commit, "dirty": rows.get("revision.dirty") == "1"}

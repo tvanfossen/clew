@@ -72,6 +72,12 @@ the package at `clew/SKILLS.md`, so an agent on a `pip install` can be pointed a
 Every reply names the `target` it answered from, and carries a `staleness` block only when that
 index is actually stale — so a current index costs nothing to establish.
 
+Since 2.5, a reply also carries `revision: {commit, dirty}`: the commit the index was built from,
+and whether the working tree then held uncommitted changes (untracked files included, since the
+index reads them). An index built before 2.5, or outside a git checkout, carries no `revision` at
+all. On a shared host, that is how an agent tells the developer's tree has moved on from what the
+server sees.
+
 Reads are live: query tools open the database per call. Writes are refused when the server
 process predates its own source, because a build through stale logic can silently drop whole
 layers and then report success.

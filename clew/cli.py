@@ -3389,7 +3389,8 @@ def _enter_private_build(args: argparse.Namespace, output: Path) -> None:
 ## @brief Run every build stage and swap the result onto --output.
 ## @param args Parsed CLI arguments.
 ## @return None.
-## @version 21
+## v22: clew#71 A: stamps the revision after the swap
+## @version 22
 ## @req REQ-DDB-CLI-001
 def _run_pipeline_inner(args: argparse.Namespace) -> None:
     """Build into a sibling temp DB, then os.replace() it onto --output.
@@ -3502,6 +3503,10 @@ def _run_pipeline_inner(args: argparse.Namespace) -> None:
     report_stats(output)
     timer.mark("report_stats")
     _stamp_refresh_metrics(output, started, counts, timer)
+    ## clew#71 part A: after the swap, beside the refresh stamp, on the live index.
+    from .signature import stamp_revision
+
+    stamp_revision(output, Path(args.repo_root))
     _register_built_target(args.repo_root, output)
 
 

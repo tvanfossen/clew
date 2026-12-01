@@ -50,8 +50,8 @@ milestone comes first.
 
 | issue | item | status | proposal |
 |---|---|---|---|
-| #71 | (repository, revision) targets with dedup; transport beyond loopback with per-repository access control; index lifecycle on the host; freshness contract (each reply names its revision). Builds on the 2.3 daemon | planned | — |
-| #89 | the daemon counts its own use (requests, latency, reply bytes, errors per project and tool; refresh CPU per target), the field soak's primary data | planned | — |
+| #71 | (repository, revision) targets with dedup; transport beyond loopback with per-repository access control; index lifecycle on the host; freshness contract (each reply names its revision). Builds on the 2.3 daemon. Five parts: A freshness contract, B (repo, revision) targets, D host lifecycle, C reverse-proxy transport with token ACLs (#89 between B and D) | approved | [71](proposals/71-shared-host.md) |
+| #89 | the daemon counts its own use (requests, latency, reply bytes, errors per project and tool; refresh CPU per target), the field soak's primary data; `index(action='metrics')` + `clew host metrics`, 7 days of minute buckets | approved | [89](proposals/89-daemon-metrics.md) |
 
 ## v2.6.0 — Declared cross-system flows
 

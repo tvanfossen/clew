@@ -292,7 +292,8 @@ CLEW_BUILD_VERSION = 14
 ## @param data_model Optional {key: value} record of the generated DATA MODEL the repository declares.
 ## @param declaration Optional {key: value} record of the DOCUMENT an operator stated for this build.
 ## v14: docstring names the real scope sources (2.0.0, PG4)
-## @version 14
+## v15: the `revision` section (clew#71 part A)
+## @version 15
 ## @req REQ-DDB-PIPE-005
 ## @req REQ-DDB-CONFIG-006
 ## @req REQ-DDB-CONFIG-007
@@ -309,6 +310,7 @@ def write_build_signature(
     data_model: dict[str, str] | None = None,
     declaration: dict[str, str] | None = None,
     tool: dict[str, str] | None = None,
+    revision: dict[str, str] | None = None,
 ) -> None:
     """WHY THE FILE SET IS WHAT IT IS, recorded rather than only logged.
 
@@ -462,6 +464,9 @@ def write_build_signature(
             ## was indistinguishable from one that changed because the code did, which is the
             ## ambiguity every other section here exists to remove.
             ("tool", tool),
+            ## The ELEVENTH (clew#71 part A, 2.5): the commit the index was built from and whether
+            ## the tree was dirty, so a reply can say what it answers from.
+            ("revision", revision),
         ):
             rows += [(f"{prefix}.{k}", v) for k, v in sorted((section or {}).items()) if v]
         conn.executemany(
@@ -597,3 +602,54 @@ def _sqlite_problem(path: Path) -> str:
     finally:
         conn.close()
     return "" if row else f"{path} has no {_INDEX_SENTINEL_TABLE} table — it is not an index"
+
+
+## @brief Record the commit the index was built from, and whether the tree was dirty (clew#71 A).
+## @param output The index.
+## @param repo_root The repository.
+## @return None; nothing is recorded outside a git checkout.
+## @version 1
+## @req REQ-DDB-INDEX-002
+def stamp_revision(output: Path, repo_root: Path) -> None:
+    """DIRTY INCLUDES UNTRACKED FILES: the index reads them, so an untracked file changes what it
+    answers from as much as an edit does. Ignored files are not counted. Through `git_argv` and
+    `git_env`, as every git call is, so the repository's own config runs nothing.
+
+    ABSENT OUTSIDE A CHECKOUT, never an empty or invented commit: a reply then carries no
+    `revision` at all.
+
+    ONE FUNCTION FOR BOTH PATHS: the full build and the fast tier (which skips the pipeline)
+    each call it, so the stamp always describes the tree the index last read.
+
+    @brief Stamp the revision.
+    @return None.
+    """
+    import subprocess
+
+    from ._common import logger
+    from .gitenv import GIT_TIMEOUT_SECONDS, git_argv, git_env
+
+    def run(*args: str) -> str | None:
+        ## BOUNDED, as every subprocess here is (test_security_surface): a huge or hostile tree
+        ## must not hang the build. A timeout records no revision rather than a guessed one.
+        try:
+            done = subprocess.run(
+                git_argv(*args),
+                cwd=repo_root,
+                env=git_env(),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=GIT_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            logger.warning("revision: git %s timed out after %ss", args[0], GIT_TIMEOUT_SECONDS)
+            return None
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    commit = run("rev-parse", "HEAD")
+    status = run("status", "--porcelain")
+    if not commit or status is None:
+        logger.info("revision: %s is not a git checkout with a commit; none recorded", repo_root)
+        return
+    write_build_signature(output, revision={"commit": commit, "dirty": "1" if status else "0"})

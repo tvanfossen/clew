@@ -240,7 +240,8 @@ def try_fast_refresh(db: Path, repo_root: Path, cache_path: Path) -> FastResult 
 ## @param cache_path The index cache sidecar.
 ## @return A FastResult, or None when the fast tier does not apply.
 ## v1 (2.0.0): the body `try_fast_refresh` had at its v3, moved unchanged.
-## @version 1
+## v2: clew#71 A: restamps the revision after a fast refresh
+## @version 2
 ## @req REQ-DDB-INDEX-006
 def _fast_refresh_locked(db: Path, repo_root: Path, cache_path: Path) -> FastResult | None:
     """@brief Refresh in place, or decline. @return Result or None."""
@@ -267,6 +268,10 @@ def _fast_refresh_locked(db: Path, repo_root: Path, cache_path: Path) -> FastRes
         cache.flush()
     finally:
         cache.close()
+    ## clew#71 part A: the tree changed since the last stamp; say what it is now.
+    from .signature import stamp_revision
+
+    stamp_revision(db, repo_root)
     ms = int((time.perf_counter() - started) * 1000)
     files = tuple(sorted(plans))
     logger.info("fast tier: refreshed %s in place in %d ms", ", ".join(files), ms)
