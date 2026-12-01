@@ -1,0 +1,46 @@
+# #93 Security pass before the 3.0.0 grid
+
+status: proposed
+milestone: v3.0.0
+
+## Problem
+The 1.1.0 audit (docs/SECURITY.md, positions A–D, 39 findings) predates every surface added since:
+- the wiki hub and its comment POSTs (2.1);
+- the shared daemon and proxy (2.3);
+- revision targets, host clones, `git_network_argv`, host tokens and the reverse-proxy transport (2.5);
+- the 2.6–2.8 items still to land.
+
+The 3.0.0 grid should measure hardened code, so the pass runs after 2.8 and before the grid (owner,
+2026-12-01). Found and recorded already:
+- a host-token client's dossier replies name the target's path on the host (2.5 part C), which
+  reveals the host's state layout to a remote client;
+- a remote client's `<name>@<rev>` can start a revision build. Eviction bounds the disk, but
+  nothing bounds the CPU.
+
+## Change
+A read-only audit, then fixes, by area:
+
+| area | what is checked |
+|---|---|
+| inputs a client controls | MCP arguments (`target`, `repo@rev`, `sub_index`, `options`), wiki hub POSTs, served text |
+| indexing a hostile repository | git, doxygen, cargo, CMake/Kconfig, file and symlink scope (each SECURITY.md promise re-tested) |
+| shared host (#71) | the gate's allow-list, token file and grants, reverse-proxy recipe, `clew host add/fetch`, revision clones, eviction paths, the two findings above |
+| hooks and plugin | `clew_hook` output bound, pre-commit entry points, plugin pins |
+| supply chain | dependency audit, CI and Release workflow permissions, pinned actions, PyPI publishing |
+| state on disk | 0600 files, the daemon's loopback binding, `metrics.sqlite`, comment stores |
+
+## Not changed
+No change ships from the audit itself; fixes follow owner review.
+
+## Tests
+Each confirmed finding gets a RED test that reproduces it before its fix.
+
+## Measurement
+The finding list is published in docs/SECURITY.md under "Security-relevant changes": each finding
+verified against the code, with its severity and its fix commit.
+
+## Decisions for the owner
+1. Reviewers: independent read-only agents briefed with the code and SECURITY.md, never with prior
+   conclusions. Every finding is verified before it is presented. Recommended.
+2. Fix scope: everything confirmed, or only high and critical before the grid with the rest after.
+   Asked once the findings are in.

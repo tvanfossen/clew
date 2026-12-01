@@ -166,23 +166,63 @@ def _take_lock(directory: Path) -> Any:
     return handle
 
 
-## @brief The ASGI gate in front of the MCP session manager: token, project, last request.
+## What a host token may send (clew#71 part C, owner Q/A 2026-12-01: dossier and search only). An
+## ALLOW-LIST, so a method, tool, resource or prompt added later is refused until listed here.
+HOST_METHODS: frozenset[str] = frozenset(
+    {"initialize", "notifications/initialized", "notifications/cancelled", "ping", "tools/list"}
+)
+HOST_TOOLS: frozenset[str] = frozenset({"dossier", "search"})
+## The largest request body a host token may send; a dossier or search call is a few hundred bytes.
+HOST_BODY_LIMIT = 64 * 1024
+
+
+## @brief Whether one JSON-RPC message is something a host token may send.
+## @param body The raw request body.
+## @return True when it is one message, of an allowed method, naming an allowed tool.
 ## @version 1
+## @req REQ-DDB-MCP-001
+def host_allows(body: bytes) -> bool:
+    """ONE MESSAGE, NOT A BATCH, so each request is checked whole. Anything unparseable is refused.
+
+    @brief Check a host-token request's message.
+    @return Allowed.
+    """
+    try:
+        message = json.loads(body)
+    except ValueError:
+        return False
+    if not isinstance(message, dict):
+        return False
+    method = message.get("method")
+    if method == "tools/call":
+        params = message.get("params")
+        return isinstance(params, dict) and params.get("name") in HOST_TOOLS
+    return method in HOST_METHODS
+
+
+## @brief The ASGI gate in front of the MCP session manager: token, project, last request.
+## v2: clew#71 part C: host tokens, with a method allow-list and a grant per request
+## @version 2
 class Gate:
-    """A REQUEST WITHOUT THE TOKEN NEVER REACHES MCP. The project header is set for the
-    request's whole call tree (tasks the SDK starts inherit the context), then reset.
+    """A REQUEST WITHOUT A TOKEN NEVER REACHES MCP. The local token (this daemon's own, 0600 beside
+    daemon.json) is unrestricted, as in 2.3. A host token (`grants`, on a `--host` daemon) reaches MCP
+    only with one allowed message, a POST, its body buffered, checked and replayed, and with its grant
+    set for the request so `server.resolve_target` holds it to its repositories. Its project header
+    is ignored: a remote client has no project on this machine.
 
     @brief Authenticate and scope one HTTP request.
     """
 
     ## @brief Wrap the session manager.
     ## @param manager The SDK's StreamableHTTPSessionManager.
-    ## @param token The bearer token every request must carry.
-    ## @version 1
+    ## @param token The local bearer token.
+    ## @param grants Host-token lookup, token -> Grant or None; None when not a host daemon.
+    ## @version 2
     ## @utility
-    def __init__(self, manager: Any, token: str) -> None:
+    def __init__(self, manager: Any, token: str, grants: Any = None) -> None:
         self.manager = manager
         self._expected = f"Bearer {token}".encode()
+        self._grants = grants
         self.last_request = time.monotonic()
 
     ## @brief Serve one ASGI call.
@@ -190,28 +230,118 @@ class Gate:
     ## @param receive ASGI receive.
     ## @param send ASGI send.
     ## @return None.
-    ## @version 1
+    ## @version 2
     ## @req REQ-DDB-MCP-001
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         """@brief Gate, scope, and hand to MCP. @return None."""
-        from .server import REQUEST_PROJECT
-
         if scope.get("type") != "http":
             return
-        headers = dict(scope.get("headers") or [])
-        if scope.get("path") != MCP_PATH or not secrets.compare_digest(
-            headers.get(b"authorization", b""), self._expected
-        ):
-            await _plain(send, 401 if scope.get("path") == MCP_PATH else 404)
+        if scope.get("path") != MCP_PATH:
+            await _plain(send, 404)
             return
+        offered = dict(scope.get("headers") or []).get(b"authorization", b"")
+        if secrets.compare_digest(offered, self._expected):
+            await self._serve(scope, receive, send, _project(scope), None)
+            return
+        grant = self._grant(offered)
+        if grant is None:
+            await _plain(send, 401)
+            return
+        body = await _body(receive) if scope.get("method") == "POST" else None
+        if body is None or not host_allows(body):
+            logger.warning("clew daemon: host token %s sent a request it may not send", grant.label)
+            await _plain(send, 403)
+            return
+        await self._serve(scope, _replay(body, receive), send, None, grant)
+
+    ## @brief The grant a bearer header carries, when this is a host daemon.
+    ## @param offered The Authorization header.
+    ## @return Grant or None.
+    ## @version 1
+    ## @utility
+    def _grant(self, offered: bytes) -> Any:
+        """A TOKEN FILE THAT CANNOT BE TRUSTED REFUSES EVERY HOST TOKEN (logged), never all of
+        them through.
+
+        @brief Look a host token up.
+        @return Grant or None.
+        """
+        if self._grants is None or not offered.startswith(b"Bearer "):
+            return None
+        try:
+            return self._grants(offered[len(b"Bearer ") :].decode("utf-8", "replace"))
+        except (OSError, ValueError) as exc:
+            logger.error("clew daemon: host tokens unavailable: %s", exc)
+            return None
+
+    ## @brief Hand one authenticated request to MCP with its project and grant set.
+    ## @param scope ASGI scope.
+    ## @param receive ASGI receive.
+    ## @param send ASGI send.
+    ## @param project The request's project, or None.
+    ## @param grant A host token's grant, or None.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    async def _serve(self, scope: Any, receive: Any, send: Any, project: Any, grant: Any) -> None:
+        """@brief Scope and serve. @return None."""
+        from .server import REQUEST_GRANT, REQUEST_PROJECT
+
         self.last_request = time.monotonic()
-        project = headers.get(PROJECT_HEADER.encode(), b"").decode("utf-8", "replace") or None
-        token = REQUEST_PROJECT.set(project)
+        project_reset = REQUEST_PROJECT.set(project)
+        grant_reset = REQUEST_GRANT.set(grant)
         try:
             await self.manager.handle_request(scope, receive, send)
         finally:
-            REQUEST_PROJECT.reset(token)
+            REQUEST_GRANT.reset(grant_reset)
+            REQUEST_PROJECT.reset(project_reset)
             self.last_request = time.monotonic()
+
+
+## @brief The project a local request names.
+## @param scope ASGI scope.
+## @return The project directory, or None.
+## @version 1
+## @utility
+def _project(scope: dict[str, Any]) -> str | None:
+    """@brief Read the project header. @return Project or None."""
+    headers = dict(scope.get("headers") or [])
+    return headers.get(PROJECT_HEADER.encode(), b"").decode("utf-8", "replace") or None
+
+
+## @brief Read a request body whole, up to the host limit.
+## @param receive ASGI receive.
+## @return The body, or None when it is over the limit or the client went away.
+## @version 1
+## @utility
+async def _body(receive: Any) -> bytes | None:
+    """@brief Buffer a body. @return Bytes or None."""
+    body = b""
+    while True:
+        message = await receive()
+        if message.get("type") != "http.request":
+            return None
+        body += message.get("body", b"")
+        if len(body) > HOST_BODY_LIMIT:
+            return None
+        if not message.get("more_body", False):
+            return body
+
+
+## @brief A receive that hands back a buffered body first.
+## @param body The body already read.
+## @param receive The original receive, for what follows (a disconnect).
+## @return The replaying receive.
+## @version 1
+## @utility
+def _replay(body: bytes, receive: Any) -> Any:
+    """@brief Replay a body. @return Callable."""
+    pending = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def replayed() -> dict[str, Any]:
+        return pending.pop() if pending else await receive()
+
+    return replayed
 
 
 ## @brief Answer a refused request with a bare status.
@@ -232,11 +362,18 @@ async def _plain(send: Any, status: int) -> None:
 ## @param interval Background refresh interval; 0 disables the loop.
 ## @param home The clew state root; None for the per-user one.
 ## @param idle Idle lifetime in seconds; None reads CLEW_DAEMON_IDLE_SECONDS.
+## @param host A `--host` daemon (clew#71 part C), or None for the per-machine one.
 ## @return None; immediately when another daemon of this version already runs.
-## @version 1
+## v2: clew#71 part C: host mode
+## @version 2
 ## @req REQ-DDB-MCP-001
 async def run_daemon(
-    mcp: Any, state: Any, interval: float, home: Path | None = None, idle: float | None = None
+    mcp: Any,
+    state: Any,
+    interval: float,
+    home: Path | None = None,
+    idle: float | None = None,
+    host: HostMode | None = None,
 ) -> None:
     """THE LOCK DECIDES WHO SERVES: a second daemon started by a racing proxy returns at once and
     the proxy reads the winner's `daemon.json`. The description is removed on the way out only
@@ -252,9 +389,9 @@ async def run_daemon(
         logger.info("clew daemon: another daemon holds %s; leaving it to serve", directory)
         return
     try:
-        await _serve_locked(
-            mcp, state, interval, directory, daemon_idle() if idle is None else idle
-        )
+        ## A HOST NEVER IDLES OUT: remote clients reach it through a reverse proxy at any hour.
+        lifetime = float("inf") if host is not None else daemon_idle() if idle is None else idle
+        await _serve_locked(mcp, state, interval, directory, lifetime, host, home)
     finally:
         (directory / INFO_NAME).unlink(missing_ok=True)
         lock.close()
@@ -266,12 +403,21 @@ async def run_daemon(
 ## @param interval Background refresh interval.
 ## @param directory The daemon directory (its lock is held).
 ## @param idle Idle lifetime in seconds.
+## @param host Host mode, or None.
+## @param home The clew state root, for the host token file.
 ## @return None.
 ## v2: clew#89: daemon self-metrics: the daemon opens its metrics store
-## @version 2
+## v3: clew#71 part C: a host daemon binds its port (and socket) and accepts host tokens
+## @version 3
 ## @utility
 async def _serve_locked(
-    mcp: Any, state: Any, interval: float, directory: Path, idle: float
+    mcp: Any,
+    state: Any,
+    interval: float,
+    directory: Path,
+    idle: float,
+    host: HostMode | None = None,
+    home: Path | None = None,
 ) -> None:
     """@brief The daemon's serving body. @return None."""
     import uvicorn
@@ -289,10 +435,11 @@ async def _serve_locked(
             allowed_hosts=["127.0.0.1:*", "localhost:*"], allowed_origins=[]
         ),
     )
-    gate = Gate(manager, token)
+    gate = Gate(manager, token, grants=_host_grants(home) if host is not None else None)
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind(("127.0.0.1", 0))
+    listener.bind(("127.0.0.1", host.port if host is not None else 0))
     listener.listen(64)
+    sockets = [listener] + ([_unix_listener(host.unix)] if host is not None and host.unix else [])
     server = uvicorn.Server(uvicorn.Config(gate, log_level="warning", lifespan="off"))
     _write_info(directory, listener.getsockname()[1], token)
     ## A DAEMON HAS NO CLIENT PROCESS: it is detached on purpose, so no parent check applies.
@@ -307,8 +454,58 @@ async def _serve_locked(
         if interval > 0:
             tg.start_soon(state.keep_current, interval)
         tg.start_soon(_exit_when_idle, gate, server, idle)
-        await server.serve(sockets=[listener])
+        await server.serve(sockets=sockets)
         tg.cancel_scope.cancel()
+
+
+## @brief How a `--host` daemon listens (clew#71 part C).
+## @version 1
+@dataclass(frozen=True)
+class HostMode:
+    """LOOPBACK ONLY, ALWAYS: the reverse proxy is the public listener and terminates TLS (owner
+    Q/A 2026-11-30). `port` is fixed so the proxy's upstream is stable; `unix` is an optional socket
+    beside it, for a proxy on the same machine.
+
+    @brief Host listening options.
+    """
+
+    port: int
+    unix: str | None = None
+
+
+## @brief The host-token lookup a host daemon's gate uses.
+## @param home The clew state root.
+## @return token -> Grant or None.
+## @version 1
+## @utility
+def _host_grants(home: Path | None) -> Any:
+    """READ PER REQUEST, so `clew host token add/revoke` takes effect without a restart.
+
+    @brief Host-token lookup.
+    @return Callable.
+    """
+    from ..hosttokens import grant_for
+
+    return lambda token: grant_for(token, home)
+
+
+## @brief Bind the host daemon's unix socket, 0660, replacing a stale one.
+## @param path The socket path.
+## @return The listening socket.
+## @version 1
+## @utility
+def _unix_listener(path: str) -> socket.socket:
+    """GROUP-READABLE, NOT WORLD: the reverse proxy runs as its own user, in the socket's group.
+
+    @brief Unix listener.
+    @return Socket.
+    """
+    Path(path).unlink(missing_ok=True)
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(path)
+    os.chmod(path, 0o660)
+    listener.listen(64)
+    return listener
 
 
 ## @brief Tell the HTTP server to stop once no request has arrived for `idle` seconds.

@@ -97,6 +97,26 @@ calls `fetch`.
 Clone and fetch use the operator's own ssh and credential settings. A clone whose own config sets a
 command-valued git key is refused (docs/SECURITY.md).
 
+Serving the host to remote clients (2.5, #71 part C). clew stays on loopback; a reverse proxy
+provides TLS and the public listener.
+- `clew-mcp --daemon --host --port 8765 [--unix /run/clew.sock]` runs a host daemon, which never
+  idles out.
+- `clew host token add ci --repo proj` prints a token once; the host file keeps only its SHA-256.
+- A host token may call `dossier` and `search` on its repositories, named `proj` or `proj@rev`.
+  Anything else is refused: other repositories as unknown, every other call before it reaches MCP.
+
+A caddy recipe:
+
+```
+clew.example.com {
+	reverse_proxy 127.0.0.1:8765 {
+		header_up Host 127.0.0.1:8765
+	}
+}
+```
+
+The rewritten Host keeps the daemon's loopback Host check, which guards against DNS rebinding.
+
 `target` also takes `<repo>@<rev>` (2.5): a branch, a tag or a commit of a registered repository.
 That commit becomes a target of its own:
 - a `--shared` clone checked out detached under the state directory (never a `git worktree`,

@@ -50,7 +50,7 @@ milestone comes first.
 
 | issue | item | status | proposal |
 |---|---|---|---|
-| #71 | (repository, revision) targets with dedup; transport beyond loopback with per-repository access control; index lifecycle on the host; freshness contract (each reply names its revision). Builds on the 2.3 daemon. Five parts: A freshness contract, B (repo, revision) targets, D host lifecycle, C reverse-proxy transport with token ACLs (#89 between B and D) | approved | [71](proposals/71-shared-host.md) |
+| #71 | (repository, revision) targets with dedup; transport beyond loopback with per-repository access control; index lifecycle on the host; freshness contract (each reply names its revision). Builds on the 2.3 daemon. Five parts: A freshness contract, B (repo, revision) targets, D host lifecycle, C reverse-proxy transport with token ACLs (#89 between B and D) | landed | [71](proposals/71-shared-host.md) |
 | #89 | the daemon counts its own use (requests, latency, reply bytes, errors per project and tool; refresh CPU per target), the field soak's primary data; `index(action='metrics')` + `clew host metrics`, 7 days of minute buckets | landed | [89](proposals/89-daemon-metrics.md) |
 
 ## v2.6.0 — Declared cross-system flows
@@ -96,6 +96,7 @@ is counted in tokens, and nothing is reported as a verdict.
 | #86 | pre-registration: Sonnet and Haiku as graded models; self's MCP pinned to the graded commit; about a week of wall clock, with N fitted to it from a measured throughput dry run and recorded before generation | planned | — |
 | #87 | local-model arms, each with and without clew on the same model and driver: llama-server and entropic's engine (coordinated with that session, or sumac). Limited by time, not tokens. A stretch goal, feasibility spike first | planned | — |
 | #88 | audit of every question below its target hypothesis value: question construction, the answer as executed, the judge's grading | planned | — |
+| #93 | security pass over the repository before the grid (owner 2026-12-01): every surface since the 1.1.0 audit (wiki hub, daemon, host tokens and transport, revision targets, 2.6–2.8 items), each SECURITY.md promise re-tested, supply chain and CI permissions; read-only independent reviewers, findings verified, fixes RED-first after owner review | proposed | [93](proposals/93-security-pass.md) |
 | #90 | live multi-session field soak on the release candidate (telemetry, never hypothesis figures): idle, moderate, heavy, cool-down; per session a real task run by Haiku with clew only, Haiku blended and Sonnet with shell only, each in its own worktree; one templated, sha-stamped document per session; self-judged notes plus a pinned judge | planned | — |
 
 Release criteria (owner, 2026-11-29). Each is measured and reported as a figure, and the owner

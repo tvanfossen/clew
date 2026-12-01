@@ -4,6 +4,7 @@
     clew host metrics [--since HOURS]
     clew host add <remote> [--name NAME]
     clew host fetch [NAME]
+    clew host token add LABEL --repo NAME [--repo NAME ...] | list | revoke LABEL
 
 `metrics` prints the shared daemon's own use as JSON (docs/proposals/89-daemon-metrics.md): per
 project and tool, requests, latency, reply bytes and errors; per target, refreshes and their
@@ -28,7 +29,8 @@ HOST_COMMAND = "host"
 ## @param argv Arguments after `clew host`.
 ## @return Exit status: 0 done, 1 a fetch row failed, 2 a refused argument.
 ## v2: clew#71 part D adds `add` and `fetch`
-## @version 2
+## v3: clew#71 part C: host tokens: the token verb
+## @version 3
 ## @req REQ-DDB-MCP-001
 def host_main(argv: list[str]) -> int:
     """EVERY VERB PRINTS ONE JSON DOCUMENT, so CI and a cron read results, not log lines.
@@ -47,8 +49,12 @@ def host_main(argv: list[str]) -> int:
     add.add_argument("--name", help="the name to keep it under (default: from the remote)")
     fetch = verbs.add_parser("fetch", help="bring host repositories current and build them")
     fetch.add_argument("name", nargs="?", help="one repository (default: every one)")
+    token = verbs.add_parser("token", help="issue, list or revoke host tokens")
+    token.add_argument("action", choices=("add", "list", "revoke"))
+    token.add_argument("label", nargs="?", help="who the token is for (add, revoke)")
+    token.add_argument("--repo", action="append", default=[], help="a repository it may query")
     args = parser.parse_args(argv)
-    handler = {"metrics": _metrics, "add": _add, "fetch": _fetch}[args.verb]
+    handler = {"metrics": _metrics, "add": _add, "fetch": _fetch, "token": _token}[args.verb]
     try:
         status, out = handler(args)
     except (ValueError, RuntimeError) as exc:
@@ -106,6 +112,33 @@ def _fetch(args: argparse.Namespace) -> tuple[int, dict]:
 
     rows = fetch_repos(args.name, None, build_index)
     return (1 if any("error" in r for r in rows) else 0), {"fetched": rows}
+
+
+## @brief `clew host token add|list|revoke`.
+## @param args Parsed arguments.
+## @return (status, reply).
+## @version 1
+## @utility
+def _token(args: argparse.Namespace) -> tuple[int, dict]:
+    """THE TOKEN IS PRINTED ONCE, by `add`, and never stored: the file keeps its SHA-256. `list`
+    shows labels and repositories only.
+
+    @brief Manage host tokens.
+    @return Pair.
+    """
+    from .hosttokens import issue, load, revoke
+
+    if args.action == "list":
+        return 0, {"tokens": [{"label": k, "repos": v["repos"]} for k, v in sorted(load().items())]}
+    if not args.label:
+        raise ValueError(f"token {args.action} needs a LABEL")
+    if args.action == "add":
+        return 0, {
+            "label": args.label,
+            "repos": sorted(set(args.repo)),
+            "token": issue(args.label, args.repo),
+        }
+    return (0, {"revoked": args.label}) if revoke(args.label) else (1, {"unknown": args.label})
 
 
 ## @brief Build one repository's index in this process, the way `clew` builds it.

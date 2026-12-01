@@ -36,6 +36,11 @@ bug worth reporting:
   https remotes authenticate (`gitenv.git_network_argv`). Every other command-valued key stays
   disarmed. Before each fetch, a clone whose own config (includes followed) sets any command-valued
   key is refused, and nothing is fetched for it.
+- **A host token reaches only `dossier` and `search`, on its own repositories (2.5).** The
+  daemon's gate allows one POSTed JSON-RPC message from an allow-list, so a method, resource or
+  prompt added later is refused until it is listed. A target outside the grant is refused as
+  unknown, naming only the granted repositories. Tokens are stored as SHA-256 in a 0600 file, and
+  a widened file refuses every host token.
 - **Every subprocess is bounded.** No call to git, cargo or doxygen can hang a build, a
   pre-commit run or a long-lived MCP server indefinitely.
 - **Gate output and registry paths stay inside their roots.** The gate's full write path is

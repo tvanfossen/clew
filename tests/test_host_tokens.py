@@ -1,0 +1,334 @@
+# SPDX-License-Identifier: MIT
+"""Host tokens: who may query which repositories (clew#71 part C, 2.5).
+
+docs/proposals/71-shared-host.md (owner Q/A 2026-11-30, 2026-12-01):
+- the token file is 0600 and keeps SHA-256 hashes, never tokens;
+- a widened file is refused;
+- a token allows `dossier` and `search` only, on its repositories;
+- any other repository is refused as unknown, so the refusal reveals nothing.
+
+@brief Tests for host tokens, the gate's method allow-list, and the target ACL.
+@version 1
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+import anyio
+import pytest
+
+from clew.gitenv import git_argv, git_env
+
+
+def _git(repo: Path, *args: str) -> str:
+    """@brief git in the fixture. @return stdout."""
+    return subprocess.run(
+        git_argv(*args), cwd=repo, env=git_env(), capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def _host(tmp_path: Path, names: tuple[str, ...] = ("alpha", "beta")) -> Path:
+    """@brief A state home whose host keeps one clone per name. @return The home."""
+    from clew.hostrepos import add_repo
+
+    home = tmp_path / "state"
+    for name in names:
+        up = tmp_path / "up" / name
+        up.mkdir(parents=True)
+        (up / "a.c").write_text("int one(void) { return 1; }\n")
+        _git(up, "init", "-q")
+        _git(up, "add", "-A")
+        _git(up, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "one")
+        add_repo(str(up), home=home)
+    return home
+
+
+def test_a_token_is_stored_only_as_its_hash_in_a_private_file(tmp_path: Path) -> None:
+    """@brief The printed token is nowhere in the file; the file is 0600; the grant matches."""
+    from clew.hosttokens import grant_for, issue, tokens_path
+
+    home = _host(tmp_path)
+    token = issue("ci", ["alpha"], home)
+    path = tokens_path(home)
+    assert token not in path.read_text()
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    grant = grant_for(token, home)
+    assert grant is not None and grant.label == "ci" and grant.repos == ("alpha",)
+    assert grant_for(token + "x", home) is None
+
+
+def test_issue_refuses_unknown_repositories_and_reused_labels(tmp_path: Path) -> None:
+    """@brief Unknown repository, no repository, a label already issued: refused by name."""
+    from clew.hosttokens import issue
+
+    home = _host(tmp_path)
+    with pytest.raises(ValueError, match="gamma"):
+        issue("ci", ["gamma"], home)
+    with pytest.raises(ValueError):
+        issue("ci", [], home)
+    issue("ci", ["alpha"], home)
+    with pytest.raises(ValueError, match="exists"):
+        issue("ci", ["beta"], home)
+
+
+def test_a_revoked_token_stops_matching(tmp_path: Path) -> None:
+    """@brief revoke removes the label; its token no longer grants anything."""
+    from clew.hosttokens import grant_for, issue, revoke
+
+    home = _host(tmp_path)
+    token = issue("ci", ["alpha"], home)
+    assert revoke("ci", home) and not revoke("ci", home)
+    assert grant_for(token, home) is None
+
+
+def test_a_widened_token_file_is_refused(tmp_path: Path) -> None:
+    """@brief Group- or world-readable: every host token is refused, by a PermissionError naming it."""
+    from clew.hosttokens import grant_for, issue, tokens_path
+
+    home = _host(tmp_path)
+    token = issue("ci", ["alpha"], home)
+    os.chmod(tokens_path(home), 0o644)
+    with pytest.raises(PermissionError, match="0600"):
+        grant_for(token, home)
+
+
+def _call(
+    gate, body: dict | list | bytes, auth: bytes, method: str = "POST"
+) -> tuple[int, bytes, list]:  # noqa: ANN001
+    """@brief One ASGI request through the gate. @return (status, body, what reached MCP)."""
+    raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+    sent: list = []
+    reached: list = []
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": raw, "more_body": False}
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    class Manager:
+        async def handle_request(self, scope, receive, send):  # noqa: ANN001, ANN201
+            reached.append(await receive())
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+    gate.manager = Manager()
+    scope = {
+        "type": "http",
+        "path": "/mcp",
+        "method": method,
+        "headers": [(b"authorization", auth)],
+    }
+    anyio.run(gate, scope, receive, send)
+    status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+    return (
+        status,
+        b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body"),
+        reached,
+    )
+
+
+def _tool(name: str) -> dict:
+    """@brief A tools/call message. @return It."""
+    return {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": {}},
+    }
+
+
+def test_a_host_token_reaches_only_dossier_and_search(tmp_path: Path) -> None:
+    """@brief Through the gate with a host token: dossier, search, initialize, tools/list pass and the
+    body reaches MCP intact. index, resources, prompts, a batch, a GET, and an unknown token are
+    stopped before MCP. The local token is unrestricted.
+    """
+    from clew.hosttokens import grant_for, issue
+    from clew.mcp_server.daemon import Gate
+
+    home = _host(tmp_path)
+    token = issue("ci", ["alpha"], home)
+    gate = Gate(None, "local", grants=lambda t: grant_for(t, home))
+    host = f"Bearer {token}".encode()
+    for ok in (
+        _tool("dossier"),
+        _tool("search"),
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}},
+    ):
+        status, _, reached = _call(gate, ok, host)
+        assert status == 200 and json.loads(reached[0]["body"]) == ok
+    refused = (
+        _tool("index"),
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "resources/read",
+            "params": {"uri": "clew://wiki/x/llms.txt"},
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "prompts/get",
+            "params": {"name": "propose_declaration"},
+        },
+        [_tool("dossier")],
+        b"not json",
+    )
+    for bad in refused:
+        status, _, reached = _call(gate, bad, host)
+        assert status >= 400 and not reached, bad
+    assert _call(gate, _tool("dossier"), host, method="GET")[0] >= 400
+    assert _call(gate, _tool("dossier"), b"Bearer nope")[0] == 401
+    assert _call(gate, _tool("index"), b"Bearer local")[0] == 200
+
+
+def test_a_grant_resolves_only_its_repositories_and_refuses_the_rest_as_unknown(
+    tmp_path: Path,
+) -> None:
+    """@brief With a grant for alpha: `alpha` and `alpha@<rev>` resolve to the host clone; `beta` (on
+    the host, not granted), `nowhere` (not on the host), a local path and no target at all are each
+    refused with ONE message shape that names only the granted repositories.
+    """
+    from clew.hostrepos import host_repos
+    from clew.hosttokens import Grant
+    from clew.mcp_server import state as st
+    from clew.mcp_server.server import REQUEST_GRANT, build_server
+
+    home = _host(tmp_path)
+    _mcp, server = build_server(st.TargetRegistry(home))
+    clone = host_repos(home)["alpha"]
+    reset = REQUEST_GRANT.set(Grant("ci", ("alpha",)))
+    try:
+        assert Path(server.resolve_target("alpha").repo_path) == clone
+        head = _git(clone, "rev-parse", "HEAD")
+        assert (
+            _git(Path(server.resolve_target(f"alpha@{head[:8]}").repo_path), "rev-parse", "HEAD")
+            == head
+        )
+        messages = set()
+        for asked in ("beta", "nowhere", str(host_repos(home)["beta"]), None):
+            with pytest.raises(RuntimeError) as refused:
+                if asked is None:
+                    server._answerable(None)
+                else:
+                    server.resolve_target(asked)
+            ## The caller's own string is echoed back; nothing BEYOND it may name the host.
+            text = str(refused.value).replace(repr(asked), "<asked>")
+            assert "beta" not in text and str(home) not in text, text
+            messages.add(text)
+        assert len(messages) == 1, messages
+    finally:
+        REQUEST_GRANT.reset(reset)
+
+
+def _post(port: int, auth: str, message: dict) -> tuple[int, dict | None]:
+    """@brief One JSON-RPC POST to a host daemon. @return (HTTP status, parsed body or None)."""
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/mcp",
+        data=json.dumps(message).encode(),
+        headers={
+            "Authorization": f"Bearer {auth}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-06-18",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return reply.status, json.loads(reply.read() or b"null")
+    except urllib.error.HTTPError as exc:
+        return exc.code, None
+
+
+def test_a_host_daemon_serves_a_token_its_repository_and_nothing_else(tmp_path: Path) -> None:
+    """@brief End to end: `clew-mcp --daemon --host --port P`, a token for alpha (its index built by
+    `clew host fetch`'s builder). dossier on alpha answers; beta is refused as unknown; `index` is
+    stopped at the gate (403); a revoked token is refused (401) without a restart.
+    """
+    import socket
+    import sys
+    import time
+
+    from clew.host_command import build_index
+    from clew.hostrepos import host_repos
+    from clew.hosttokens import issue, revoke
+    from clew.mcp_server.state import TargetRegistry
+
+    home = _host(tmp_path)
+    clone = host_repos(home)["alpha"]
+    build_index(clone, Path(TargetRegistry(home).register(clone).db_path))
+    token = issue("ci", ["alpha"], home)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    env = dict(os.environ, CLEW_STATE_HOME=str(home), CLEW_REFRESH_INTERVAL="0")
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "clew.mcp_server", "--daemon", "--host", "--port", str(port)],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                break
+            except OSError:
+                time.sleep(0.2)
+        call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call"}
+        status, reply = _post(
+            port,
+            token,
+            {
+                **call,
+                "params": {"name": "dossier", "arguments": {"subject": "one", "target": "alpha"}},
+            },
+        )
+        assert status == 200 and not reply["result"].get("isError"), reply
+        status, reply = _post(
+            port,
+            token,
+            {
+                **call,
+                "params": {"name": "dossier", "arguments": {"subject": "one", "target": "beta"}},
+            },
+        )
+        text = reply["result"]["content"][0]["text"]
+        assert reply["result"]["isError"] and "Unknown target 'beta'" in text and "alpha" in text
+        assert (
+            _post(
+                port,
+                token,
+                {**call, "params": {"name": "index", "arguments": {"action": "targets"}}},
+            )[0]
+            == 403
+        )
+        revoke("ci", home)
+        assert (
+            _post(
+                port,
+                token,
+                {
+                    **call,
+                    "params": {
+                        "name": "dossier",
+                        "arguments": {"subject": "one", "target": "alpha"},
+                    },
+                },
+            )[0]
+            == 401
+        )
+    finally:
+        proc.terminate()
+        proc.wait(timeout=20)

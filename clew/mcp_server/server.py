@@ -317,6 +317,20 @@ def registry_wide_target_error(
     )
 
 
+## @brief The refusal a host token gets for any target outside its grant (clew#71 part C).
+## @param target The string the caller passed, or None for no target.
+## @param grant The request's Grant.
+## @return The refusal message.
+## @version 1
+## @req REQ-DDB-MCP-001
+def granted_unknown(target: str | None, grant: Any) -> str:
+    """@brief The one refusal a host token gets for a target outside its grant. @return Message."""
+    return (
+        f"Unknown target {target!r}. This token may query: {', '.join(grant.repos)}. Name one of "
+        "them as target=<name>, or <name>@<rev> for one commit."
+    )
+
+
 ## @brief Explain that a caller-supplied target string resolved to nothing.
 ## @param target The string the caller passed.
 ## @param known Targets currently in the registry.
@@ -533,7 +547,8 @@ ALWAYS_LOAD_META: dict[str, object] = {"anthropic/alwaysLoad": True}
 ## @param result The reply, or None.
 ## @param error Whether the call failed.
 ## @return None.
-## @version 1
+## v2: clew#71 part C: host tokens: a grant is held to its repositories
+## @version 2
 ## @utility
 def _meter_call(bound: Any, kwargs: dict, started: float, result: Any, error: bool) -> None:
     """NO REQUEST TEXT: the project, the tool's name, the time and the reply's size only. A metrics
@@ -546,7 +561,13 @@ def _meter_call(bound: Any, kwargs: dict, started: float, result: Any, error: bo
         return
     try:
         size = len(json.dumps(result, default=str)) if result is not None else 0
-        project = REQUEST_PROJECT.get() or str(kwargs.get("target") or "")
+        grant = REQUEST_GRANT.get()
+        ## clew#71 part C: a host token's calls are counted under its label (proposal #89).
+        project = (
+            f"token:{grant.label}"
+            if grant is not None
+            else REQUEST_PROJECT.get() or str(kwargs.get("target") or "")
+        )
         name = getattr(bound, "__name__", "?")
         METRICS.record_call(project, name, time.perf_counter() - started, size, error)
     except Exception as exc:  # noqa: BLE001 -- metering must never fail a call
@@ -894,6 +915,13 @@ _PARENT_CHECK_SECONDS = 60.0
 ## (None) in a stdio server, whose one project is its launch directory.
 REQUEST_PROJECT: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "clew_request_project", default=None
+)
+
+## THE HOST TOKEN'S GRANT (clew#71 part C, 2.5): set by the daemon's gate for a request that carried
+## a host token, None for the local token and for every stdio session. While set, a target resolves
+## only to the grant's host repositories and there is no default target.
+REQUEST_GRANT: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "clew_request_grant", default=None
 )
 
 ## THE DAEMON'S SELF-METRICS (clew#89, 2.5), set by `daemon.run_daemon` and None everywhere else,
@@ -2259,12 +2287,42 @@ class DocsDbServer:
             return None
         return repo_indexes(self.registry, str(path.resolve()))
 
+    ## @brief Resolve a target under a host token's grant (clew#71 part C).
+    ## @param target The caller's target: a host repository name, optionally `name@rev`.
+    ## @param sub_index A part of it, or None.
+    ## @return Its Target.
+    ## @version 1
+    ## @req REQ-DDB-MCP-001
+    def _granted(self, target: str, sub_index: str | None) -> Target:
+        """ONE REFUSAL FOR EVERYTHING OUTSIDE THE GRANT: a repository the host keeps but the token
+        does not cover, one the host does not keep, a path, a slug all read the same, naming only
+        the granted repositories, so a refusal reveals nothing about the host. Inside the grant the
+        name becomes the clone's path and resolves by every ordinary rule, `@rev` included.
+
+        @brief Resolve under a grant.
+        @return Target.
+        """
+        from ..hostrepos import host_repos
+
+        grant = REQUEST_GRANT.get()
+        repo, rev = split_revision(target)
+        clones = host_repos(self.registry.home)
+        if repo not in grant.repos or repo not in clones:
+            raise RuntimeError(granted_unknown(target, grant))
+        local = str(clones[repo]) + (f"@{rev}" if rev is not None else "")
+        reset = REQUEST_GRANT.set(None)
+        try:
+            return self.resolve_target(local, sub_index)
+        finally:
+            REQUEST_GRANT.reset(reset)
+
     ## @brief Resolve a caller-supplied target string to a known repository.
     ## @param target Repo root path, or a slug from `list_targets`.
     ## @param sub_index Name of the part to read, or None for the whole repository.
     ## @return The Target it names.
     ## v7: clew#71 B: <repo>@<rev> resolves to that commit's target
-    ## @version 7
+    ## v8: clew#71 part C: host tokens: a grant is held to its repositories
+    ## @version 8
     ## @req REQ-DDB-MCP-001
     def resolve_target(self, target: str, sub_index: str | None = None) -> Target:
         """THREE SPELLINGS OF ONE REPOSITORY, resolved to one record. The registry is
@@ -2292,6 +2350,9 @@ class DocsDbServer:
         @return The resolved Target.
         @version 6
         """
+        ## clew#71 part C: a host token resolves only its own host repositories.
+        if REQUEST_GRANT.get() is not None:
+            return self._granted(target, sub_index)
         ## clew#71 part B: `<repo>@<rev>` is the index of that commit. The repository part resolves
         ## by every rule below; a string with an `@` that already names a target (a slug, a real
         ## directory) is that target, never split.
@@ -2399,7 +2460,8 @@ class DocsDbServer:
     ## @param target Repo root path or slug, or None for the default target.
     ## @param sub_index Name of the part to read, or None.
     ## @return (the resolved Target, its repository's indexes).
-    ## @version 1
+    ## v2: clew#71 part C: host tokens: a grant is held to its repositories
+    ## @version 2
     ## @req REQ-DDB-MCP-001
     def _answerable(
         self, target: str | None, sub_index: str | None = None
@@ -2418,6 +2480,9 @@ class DocsDbServer:
                     f"sub_index={sub_index!r} was given without target — a sub-index belongs to a "
                     "named repository, so target= must be stated too."
                 )
+            ## clew#71 part C: a host token has no default target.
+            if REQUEST_GRANT.get() is not None:
+                raise RuntimeError(granted_unknown(None, REQUEST_GRANT.get()))
             resolved = self._current_active()
             if resolved is None:
                 raise RuntimeError(NO_TARGET_ERROR)
@@ -4061,7 +4126,8 @@ async def serve(
 
 ## @brief Entry point — run the server over stdio, or as the shared daemon.
 ## v7: `--daemon`, the shared per-machine server (2.3, owner Q/A 2026-11-27)
-## @version 7
+## v8: clew#71 part C: host tokens: --host, --port, --unix
+## @version 8
 ## @req REQ-DDB-MCP-001
 def main() -> None:
     """Run the clew MCP server on the stdio transport.
@@ -4100,12 +4166,23 @@ def main() -> None:
             "gated) instead of stdio. Sessions reach it through clew-proxy, which starts it."
         ),
     )
+    ## 2.5 (owner Q/A 2026-12-01, clew#71 part C): the daemon as a shared HOST behind a reverse proxy.
+    parser.add_argument(
+        "--host",
+        action="store_true",
+        help="With --daemon: serve as a shared host (fixed port, no idle exit, host tokens).",
+    )
+    parser.add_argument("--port", type=int, default=0, help="With --host: the loopback port.")
+    parser.add_argument("--unix", help="With --host: also listen on this unix socket (0660).")
     args = parser.parse_args()
+    if (args.host or args.port or args.unix) and not (args.daemon and args.host):
+        parser.error("--host needs --daemon; --port and --unix need --host")
     mcp, state = build_server()
     if args.daemon:
-        from .daemon import run_daemon
+        from .daemon import HostMode, run_daemon
 
-        anyio.run(run_daemon, mcp, state, refresh_interval())
+        host = HostMode(args.port, args.unix) if args.host else None
+        anyio.run(functools.partial(run_daemon, mcp, state, refresh_interval(), host=host))
         return
     state.resolve_startup_target(args.repo)
     anyio.run(serve, mcp, state, refresh_interval())

@@ -1,6 +1,6 @@
 # #71 A shared host: indexes served to agents on a shared machine, by repository and revision
 
-status: approved (owner Q/A 2026-11-30)
+status: landed (2.5)
 milestone: v2.5.0
 
 ## Problem
@@ -77,3 +77,25 @@ that model does not cover:
   - Only clone roots are listed: a stray directory, which git would climb out of into an
     enclosing checkout, never is. Found by hand, when it fetched in the clew checkout itself.
   - The build's progress goes to stderr, so stdout is one JSON document.
+- C: `clew-mcp --daemon --host --port N [--unix PATH]`, plus `clew host token add LABEL --repo
+  NAME... | list | revoke LABEL` (`clew/hosttokens.py`, `daemon.Gate`, `server._granted`).
+  Owner Q/A 2026-12-01: dossier and search only, tokens stored as SHA-256, a `--host` flag.
+  - Loopback TCP on a fixed port, with an optional 0660 unix socket. No idle exit.
+  - The local token stays unrestricted. A host token is read per request, so add and revoke take
+    effect without a restart.
+  - The gate takes one POSTed JSON-RPC message (64 KiB limit), buffered and replayed to MCP. It
+    must be on an ALLOW-LIST: initialize, notifications/initialized, notifications/cancelled,
+    ping, tools/list, and tools/call of dossier or search. Anything else is 403 before MCP:
+    `index`, resources, prompts, batches, GET, and every method added later.
+  - `resolve_target` holds a grant to its host repositories, by name or `name@rev`. Anything else
+    gets ONE refusal shape naming only the granted repositories: another host repository, a path,
+    a slug, or no target at all.
+  - A token file readable by group or others refuses every host token.
+  - Metrics count a token's calls under `token:<label>`.
+  - Measured through caddy:2.8.4 in a container (`tls internal`, `.claude/tmp/r5/caddy/host_e2e.py`):
+    - dossier(alpha): 200, answered, 308.5 ms (first query);
+    - dossier(beta): refused as unknown, 46.9 ms;
+    - index: 403, 4.3 ms;
+    - bad token: 401, 3.7 ms.
+  - Recorded for #93: dossier replies name the target's host path, and a remote `name@rev` can
+    start a revision build.
