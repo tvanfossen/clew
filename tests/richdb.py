@@ -1137,6 +1137,10 @@ def run_real_stages(db: Path, repo_root: Path) -> None:
 
     ingest_file_licenses(db, repo_root)
     ingest_kerneldoc(db, repo_root)
+    ## clew#92 (2.6), by the real stage, before the call edges as in `cli`.
+    from clew.ffibind import ingest_ffi_bindings
+
+    ingest_ffi_bindings(db, repo_root)
     ## T3 (2.0.0), by the real stage.
     from clew.ast_includes import import_ast_includes
 

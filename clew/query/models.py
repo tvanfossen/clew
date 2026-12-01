@@ -1107,7 +1107,8 @@ class Dossier:
     detail: str = ""
     provenance: str | None = None
     ## T2 (2.0.0): where this function is DECLARED, when that is not the file `file` names (the
-    ## body's). A header prototype or an in-class declaration; empty, and elided, otherwise.
+    ## body's). A header prototype or an in-class declaration; empty otherwise (served as `[]`: the
+    ## envelope keeps every key, clew/wire.py).
     declared_at: list[DeclarationSite] = field(default_factory=list)
     ## T4 (2.0.0): the build rule that generates the file `file` names, the same record the file's
     ## dossier carries. ABSENT (None) when that file is hand-written.
@@ -1118,6 +1119,9 @@ class Dossier:
     ## F1-mm (2.0.0): for each JS/TS property key this function writes, the few other non-test
     ## symbols carrying the same key (rarity-gated; see `query.keysites`).
     same_key_sites: list[KeySite] = field(default_factory=list)
+    ## clew#92 (2.6): the ctypes bindings naming this C function (`ffi_bindings`); empty otherwise. The
+    ## envelope keeps the key (clew/wire.py), so `[]` reads as "measured, none".
+    bound_from: list[FfiBinding] = field(default_factory=list)
     candidates: list[Candidate] = field(default_factory=list)
     threads: list[Thread] = field(default_factory=list)
     is_terminus: bool = False
@@ -1509,6 +1513,28 @@ class DeclarationSite:
     @version 1
     """
 
+    file: str
+    line: int | None
+
+
+## @brief A ctypes binding of a C function (clew#92).
+## @version 1
+@dataclass(frozen=True)
+class FfiBinding:
+    """@brief Where a Python name binds a C function."""
+
+    file: str
+    line: int
+    name: str
+
+
+## @brief The C function a ctypes binding names (clew#92).
+## @version 1
+@dataclass(frozen=True)
+class FfiTarget:
+    """@brief A binding's C definition."""
+
+    symbol: str
     file: str
     line: int | None
 
@@ -2083,6 +2109,8 @@ class VariableSubject:
     ## 1.4.0: present only when a `qualified` selector was given and named no declaration — the
     ## sites are then ALL of them, and this says why. Absent when the selector applied or none was given.
     selector_note: str | None = None
+    ## clew#92 (2.6): when this variable is a ctypes binding, the C function it names. Absent otherwise.
+    binds: FfiTarget | None = None
 
 
 ## @brief One value of an enum, as the index holds it.

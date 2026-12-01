@@ -27,12 +27,14 @@ from .indexcache import IndexCache
 ## @param cache The index cache.
 ## @return None.
 ## v2: also the licence and kernel-doc rows (2.0.0, S5/S6)
-## @version 2
+## v3: clew#92: the ffi bindings
+## @version 3
 ## @req REQ-DDB-INDEX-006
 def refresh_text_layers(
     conn: sqlite3.Connection, repo_root: Path, rel: str, cache: IndexCache
 ) -> None:
     """@brief Recompute file docs, mentions, generated-file evidence, licence and kernel-doc. @return None."""
+    from .ffibind import refresh_ffi_bindings
     from .kerneldoc import refresh_kerneldoc
     from .licenses import refresh_file_license
 
@@ -41,6 +43,7 @@ def refresh_text_layers(
     _refresh_generated(conn, repo_root, rel, cache)
     refresh_file_license(conn, repo_root, rel, cache)
     refresh_kerneldoc(conn, repo_root, rel, cache)
+    refresh_ffi_bindings(conn, repo_root, rel, cache)
 
 
 ## @brief Whether a table exists in the index.

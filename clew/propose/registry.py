@@ -39,6 +39,7 @@ from ..declaration import (
     SECTION_ENRICH,
     SECTION_ENTRY_PATTERNS,
     SECTION_BLOCKING,
+    SECTION_FFI,
     SECTION_OWNERS,
     SECTION_TESTS,
     SECTION_EVENT_TAGS,
@@ -85,6 +86,12 @@ _DETECTED: tuple[tuple[str, Detector], ...] = (
 ## writes a specific, wrong claim into the graph, which is worse than an empty
 ## layer because nothing downstream can tell it from a measured fact.
 HAND_DECLARED: dict[str, str] = {
+    SECTION_FFI: (
+        "a ctypes binder that passes its own first parameter to getattr is DETECTED from its body; "
+        "this section names only a binder that hides the lookup behind another call, which no "
+        "shape distinguishes from any other string-taking function. Guessing would link a Python "
+        "name to a C function it never reaches (clew/ffibind.py)."
+    ),
     SECTION_BLOCKING: (
         "whether a call can park its caller is a fact about the RTOS or library that defines it; "
         "the built-ins cover Zephyr, FreeRTOS, RIOT and POSIX, read with the line that forbids "

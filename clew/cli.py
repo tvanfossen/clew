@@ -103,6 +103,7 @@ from .declaration import (
     DECLARATION_NAME,
     SECTION_DOXYFILE,
     SECTION_BLOCKING,
+    SECTION_FFI,
     SECTION_OWNERS,
     SECTION_TESTS,
     TESTS_PATHS,
@@ -150,6 +151,7 @@ from .event_edges import import_event_edges
 from .filedocs import ingest_file_docs
 from .ast_includes import import_ast_includes
 from .property_keys import import_property_keys
+from .ffibind import ingest_ffi_bindings
 from .kerneldoc import ingest_kerneldoc
 from .licenses import ingest_file_licenses
 from .harvest_plan import build_harvest_plan, warm_harvest_plan
@@ -2008,7 +2010,8 @@ def _doxygen_meta(args) -> dict[str, str]:
 ## v78: recovers Python tags doxygen lost (2.3)
 ## v79: clew#78: recover_python_params after the docstring pass, before call edges
 ## v80: clew#91: the parse-built Rust front end: .rs claimed off the rustdoc tier
-## @version 80
+## v81: clew#92: ctypes bindings: the ffi_bindings stage before the call edges
+## @version 81
 ## @req REQ-DDB-PIPE-001
 ## @req REQ-DDB-MCP-004
 ## @req REQ-DDB-CONFIG-007
@@ -2257,6 +2260,9 @@ def _build_stages(
     timer.mark("file_licenses")
     ingest_kerneldoc(output, repo_root, cache=cache)
     timer.mark("kerneldoc")
+    ## clew#92 (2.6): BEFORE the AST call edges, which read the binding map from this table.
+    ingest_ffi_bindings(output, repo_root, cache=cache, binders=_ffi_binders(decl))
+    timer.mark("ffi_bindings")
     build_call_edges(output)
     timer.mark("call_edges")
     import_macro_hop_edges(output)
@@ -3681,6 +3687,17 @@ def build_sub_indexes(
             )
         built.append(target)
     return built
+
+
+## @brief The ctypes binders a build's declaration names (clew#92), from the file and stated options.
+## @param decl The declaration with stated sections merged (`_with_stated_sections`).
+## @return Binder names.
+## @version 1
+## @utility
+def _ffi_binders(decl: dict[str, Any]) -> tuple[str, ...]:
+    """@brief Declared binders. @return Names."""
+    names = (section(decl, SECTION_FFI) or {}).get("binders")
+    return tuple(sorted(str(n) for n in names)) if isinstance(names, list) else ()
 
 
 ## @brief Run one build in-process, without composing a command line.

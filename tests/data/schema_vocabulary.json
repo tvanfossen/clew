@@ -17,6 +17,7 @@
     "binding",
     "declared_dispatch",
     "doxygen_sqlite",
+    "ffi",
     "fnptr",
     "jsx",
     "macro_hop"

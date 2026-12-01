@@ -720,6 +720,8 @@ _DOSSIER_LISTS = (
     "owners",
     ## 2.0.0, F1-mm. Rarity-gated per key, but a function writing many rare keys has a row each.
     "same_key_sites",
+    ## 2.6, clew#92. A C function's ctypes bindings: usually one, but each binding is its own row.
+    "bound_from",
     ## gh#372 — the lists the NON-FUNCTION subject kinds contribute. A key that is not in
     ## this tuple is a list nothing can trim, so a subject kind added without its lists
     ## reintroduces the unbounded payload one kind at a time. Named here rather than

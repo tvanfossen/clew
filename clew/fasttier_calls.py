@@ -43,7 +43,8 @@ FOLD_SOURCES = (CALL_SOURCE_AST, CALL_SOURCE_AST_MEMBER, CALL_SOURCE_BINDING, CA
 ## @return The resolution maps it built, so later per-file layers reuse them.
 ## v2 (phase 6): returns the maps, so the blocking-call rewrite reuses `file_funcs`.
 ## v3: passes the file and the rowid → file map (module-alias resolution), as the full stage does.
-## @version 3
+## v4: clew#92: ctypes bindings: the binding map
+## @version 4
 ## @req REQ-DDB-INDEX-006
 def refresh_outbound_calls(
     conn: sqlite3.Connection, repo_root: Path, cache: IndexCache, files: dict[str, int]
@@ -84,6 +85,7 @@ def refresh_outbound_calls(
             one_function=maps["one_function"],
             caller_file=rel,
             file_of=file_of,
+            ffi=maps["ffi"],
         )
     collapsed, fuzzy = ce._collapse_duplicate_targets(fuzzy, maps["identity_of"], maps["defined"])
     ce._ast_insert_edges(conn, resolved + collapsed, fuzzy)
@@ -93,7 +95,8 @@ def refresh_outbound_calls(
 ## @brief The index-wide maps the AST fold resolves against, built as the full stage builds them.
 ## @param conn Open index connection.
 ## @return The maps, keyed as `_fold_all_files` reads them, plus identity_of/defined.
-## @version 1
+## v2: clew#92: ctypes bindings: the binding map
+## @version 2
 ## @utility
 def _resolution_maps(conn: sqlite3.Connection) -> dict[str, Any]:
     """THE FULL STAGE'S OWN CONSTRUCTORS, called the same way (`import_ast_call_edges`), so an
@@ -137,6 +140,8 @@ def _resolution_maps(conn: sqlite3.Connection) -> dict[str, Any]:
         "one_function": ce._one_function_targets(name_to_rowids, identity_of, body_of, homes=homes),
         "identity_of": identity_of,
         "defined": defined,
+        ## clew#92: read after the edited files' bindings were rewritten (fasttier_layers).
+        "ffi": ce.ffi_map(conn),
     }
 
 

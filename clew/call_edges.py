@@ -78,11 +78,13 @@ from .indexcache import IndexCache
 from .jsast import harvest_calls as harvest_js_calls
 from .jsast import is_js_tree
 from .pyast import SELF_NAMES, harvest_calls, is_python_tree, node_text
+from .ffibind import ffi_map
 from .vocabulary import (
     CALL_MATCH_RESOLVED,
     CALL_SOURCE_AST,
     CALL_SOURCE_AST_MEMBER,
     CALL_SOURCE_BINDING,
+    CALL_SOURCE_FFI,
     CALL_SOURCE_JSX,
     CALL_SOURCE_DOXYGEN_SQLITE,
     CALL_SOURCE_FNPTR,
@@ -108,7 +110,8 @@ __all__ = [
 
 
 ## @brief Create call_edges table keyed on memberdef.rowid and import.
-## @version 6
+## v7: clew#92: ctypes bindings
+## @version 7
 ## @req REQ-DDB-PIPE-003
 def build_call_edges(db_path: Path) -> None:
     """Create call_edges table keyed on memberdef.rowid and import
@@ -162,9 +165,58 @@ def build_call_edges(db_path: Path) -> None:
           AND m2.kind = 'function'
         """,
     ).rowcount
+    ## clew#92 (owner Q/A 2026-12-01): doxygen links by NAME across languages too, so #91's
+    ## filter applies to its rows. A real Python -> C call is recovered as `ffi` from its binding.
+    dropped = _drop_uncallable(conn)
     conn.commit()
     conn.close()
-    logger.info("call_edges: imported %d edges from doxygen sqlite3 xrefs", imported)
+    logger.info(
+        "call_edges: imported %d edges from doxygen sqlite3 xrefs; dropped %d between languages "
+        "that cannot call each other",
+        imported,
+        dropped,
+    )
+
+
+## @brief Delete doxygen call edges between languages that cannot call each other (clew#92).
+## @param conn Open connection, with doxygen's rows just imported.
+## @return Rows deleted.
+## @version 1
+## @req REQ-DDB-PIPE-003
+def _drop_uncallable(conn: sqlite3.Connection) -> int:
+    """THE SAME RULE AS THE AST FOLD (`_CALLS_INTO`), so the two layers agree. A function whose file
+    is unknown, or whose language no grammar names, stays: absence of evidence keeps the edge.
+    Measured on entropic (1.4.0-final clone): 10 doxygen Python -> C++ rows, all real FFI calls
+    linked by coincidence of name, every pair recovered as `ffi`.
+
+    @brief Drop cross-language doxygen edges.
+    @return Count.
+    """
+    ## A partial index without doxygen's `path` table has no file to judge a language by.
+    if not _table_exists(conn, "path"):
+        return 0
+    rows = conn.execute(
+        "SELECT e.rowid, pa.name, pb.name FROM call_edges e "
+        "JOIN memberdef a ON a.rowid = e.caller_rowid JOIN memberdef b ON b.rowid = e.callee_rowid "
+        "LEFT JOIN path pa ON pa.rowid = COALESCE(a.bodyfile_id, a.file_id) "
+        "LEFT JOIN path pb ON pb.rowid = COALESCE(b.bodyfile_id, b.file_id)"
+    ).fetchall()
+    families: dict[str, str] = {}
+
+    def family(rel: str | None) -> str:
+        if rel not in families:
+            families[rel] = _family(rel or "")
+        return families[rel]
+
+    drop = [
+        (rowid,)
+        for rowid, caller, callee in rows
+        if family(caller)
+        and family(callee)
+        and family(callee) not in _CALLS_INTO.get(family(caller), {family(caller)})
+    ]
+    conn.executemany("DELETE FROM call_edges WHERE rowid = ?", drop)
+    return len(drop)
 
 
 ## @brief True when a table exists (a mini/partial db may lack doxygen's xrefs).
@@ -2367,7 +2419,8 @@ def _file_of(file_funcs: dict, rel_of: dict) -> dict[int, str]:
 ## v8 (W8): passes `file_of` to each call's resolution.
 ## v9: #79: init-list entries and bare T(args) resolve as constructions; implicit field construction per constructor
 ## v10: clew#91: candidates limited to languages the caller can call
-## @version 10
+## v11: clew#92: ctypes bindings
+## @version 11
 ## @utility
 def _fold_call_payload(
     payload: list[list[Any]],
@@ -2388,6 +2441,7 @@ def _fold_call_payload(
     file_of: dict[int, str] | None = None,
     py_roots: tuple[frozenset[str], frozenset[str]] | None = None,
     fields_of: dict[str, dict[str, str]] | None = None,
+    ffi: dict[str, str] | None = None,
 ) -> None:
     """Map each harvested call line back to its enclosing function's rowid and
     the callee name to candidate rowids — the rowid-dependent half of Layer 3,
@@ -2400,6 +2454,9 @@ def _fold_call_payload(
     @brief Fold a cached call-site payload into call edges.
     @version 6
     """
+    ## clew#92: a Python call to a ctypes binding reaches the C function its symbol names, read from
+    ## the UNFILTERED map; only for a Python caller, and only through `ffi`.
+    ffi_targets = _ffi_targets(ffi, caller_file, name_to_rowids, file_of, one_function)
     ## clew#91: a candidate in a language this file cannot call is not a candidate.
     name_to_rowids = _callable_from(name_to_rowids, caller_file, file_of)
     construction_maps = (
@@ -2436,6 +2493,9 @@ def _fold_call_payload(
             construction_maps,
         )
         if not callee_name:
+            continue
+        if callee_name in ffi_targets:
+            edges_resolved.append((caller_rowid, ffi_targets[callee_name], CALL_SOURCE_FFI))
             continue
         target = _via_module(
             module, caller_file, name_to_rowids.get(callee_name, []), file_of, py_roots
@@ -2481,6 +2541,42 @@ def _fold_call_payload(
             construction=True,
             unresolved=unresolved,
         )
+
+
+## @brief The C function each bound name reaches from one Python file (clew#92).
+## @param ffi Binding name -> C symbol, or None.
+## @param caller_file The calling file.
+## @param name_to_rowids The unfiltered candidate map.
+## @param file_of rowid -> file.
+## @param one_function A declaration/definition pair -> its one function.
+## @return {bound name: C function rowid}; empty for a non-Python file.
+## @version 1
+## @req REQ-DDB-PIPE-003
+def _ffi_targets(
+    ffi: dict[str, str] | None,
+    caller_file: str,
+    name_to_rowids: dict[str, list[int]],
+    file_of: dict[int, str] | None,
+    one_function: dict[tuple[int, ...], int] | None,
+) -> dict[str, int]:
+    """ONE C FUNCTION OR NONE: the symbol's C/C++ candidates, a declaration and its definition counted
+    as one. Two unrelated C functions of that name link neither, and the call falls through to the
+    ordinary (filtered) resolution, which refuses it.
+
+    @brief FFI targets.
+    @return Mapping.
+    """
+    if not ffi or not file_of or _family(caller_file) != "python":
+        return {}
+    found: dict[str, int] = {}
+    for name, symbol in ffi.items():
+        rows = tuple(
+            sorted(r for r in name_to_rowids.get(symbol, []) if _family(file_of.get(r, "")) == "c")
+        )
+        one = rows[0] if len(rows) == 1 else (one_function or {}).get(rows)
+        if one is not None:
+            found[name] = one
+    return found
 
 
 ## The language family of each tree-sitter grammar: C and C++ are one family (a C++ file calls C
@@ -3015,7 +3111,8 @@ _FOLD_STAGE = "ast_fold"
 ## 9 (W8): a dotted-key collision prefers the caller's own file.
 ## 10 (#79): construction forms (init lists, temporaries, implicit field construction).
 ## 11 (#91): a candidate in a language the caller cannot call is not a candidate.
-_FOLD_STAGE_VERSION = 11
+## 12: clew#92, a bound Python name folds to its C function as `ffi`.
+_FOLD_STAGE_VERSION = 12
 
 
 ## @brief Digest of every INDEX-WIDE input the fold reads, so a change to any invalidates all.
@@ -3146,7 +3243,8 @@ def _extend_from_cache(
 ## are folded into the cache key.
 ## v7 (round 5): passes the Python import roots and digests them (agent C's W5).
 ## v8: #79: passes the field-type map to the fold
-## @version 8
+## v9: clew#92: ctypes bindings
+## @version 9
 ## @utility
 def _fold_all_files(harvested: list, maps: dict, context: tuple) -> tuple[list, list, list]:
     """gh#34. THE 59%. Measured on a 6.8 GB repository refreshing after one touched file: the
@@ -3190,6 +3288,10 @@ def _fold_all_files(harvested: list, maps: dict, context: tuple) -> tuple[list, 
         maps.get("one_function"),
         maps.get("fields_of"),
     )
+    ## clew#92: the binding map is an index-wide input, so it is in the fold cache key.
+    digest = hashlib.sha256(
+        (digest + repr(sorted(maps.get("ffi", {}).items()))).encode()
+    ).hexdigest()
     rel_of = _rel_paths(conn)
     file_of = _file_of(maps["file_funcs"], rel_of)
     py_roots = _py_import_roots(rel_of.values())
@@ -3236,6 +3338,7 @@ def _fold_all_files(harvested: list, maps: dict, context: tuple) -> tuple[list, 
             file_of=file_of,
             py_roots=py_roots,
             fields_of=maps.get("fields_of"),
+            ffi=maps.get("ffi"),
         )
         if cache is not None and sha:
             cache.extract_put(
@@ -3280,7 +3383,8 @@ def _fold_all_files(harvested: list, maps: dict, context: tuple) -> tuple[list, 
 ## Version 19 (round 5, owner-approved): ends with `veto_unimportable_doxygen_python`.
 ## v20: #79: builds the field-type map
 ## v21: #79: deleted functions are not call targets
-## @version 21
+## v22: clew#92: ctypes bindings
+## @version 22
 ## @req REQ-DDB-PIPE-003
 def import_ast_call_edges(
     db_path: Path,
@@ -3356,6 +3460,8 @@ def import_ast_call_edges(
                 name_to_rowids, identity_of, body_of, homes=homes
             ),
             "fields_of": field_types(conn),
+            ## clew#92: binding name -> C symbol, from the `ffi_bindings` stage that ran first.
+            "ffi": ffi_map(conn),
         },
         (conn, repo_root, cache),
     )

@@ -219,6 +219,11 @@ CALL_SOURCE_BINDING = "binding"
 ## member expressions are harvested: a lowercase tag is a DOM element, not a function anyone wrote.
 CALL_SOURCE_JSX = "jsx"
 
+## clew#92 (2.6): a Python call to a ctypes BINDING (`ffibind`), linked to the C function whose
+## symbol the binding names. Its own source because the link crosses a language through a declared
+## binding; the #91 filter refuses every other cross-language name.
+CALL_SOURCE_FFI = "ffi"
+
 CALL_SOURCE = Vocabulary(
     id="call_source",
     values=(
@@ -230,6 +235,7 @@ CALL_SOURCE = Vocabulary(
         CALL_SOURCE_MACRO_HOP,
         CALL_SOURCE_BINDING,
         CALL_SOURCE_JSX,
+        CALL_SOURCE_FFI,
     ),
     means="which extraction layer produced this call edge",
     # Ranked ABOVE doxygen's own exact xrefs: the others are inferences graded by
@@ -257,6 +263,8 @@ CALL_SOURCE = Vocabulary(
     rank={
         CALL_SOURCE_DECLARED_DISPATCH: 8,
         CALL_SOURCE_DOXYGEN_SQLITE: 7,
+        ## Named by the binding itself, so above a bare-name AST match.
+        CALL_SOURCE_FFI: 6,
         CALL_SOURCE_MACRO_HOP: 5,
         CALL_SOURCE_AST: 4,
         CALL_SOURCE_JSX: 3,

@@ -122,6 +122,7 @@ TABLE_CLASSES: dict[str, str] = {
     "build_meta": FAST,
     "file_licenses": FAST,
     "kerneldoc": FAST,
+    "ffi_bindings": FAST,
     ## Left as they were, and named.
     "xrefs": "doxygen_call_edges",
     "memberdef_param": "doxygen_signatures",

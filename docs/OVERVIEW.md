@@ -450,6 +450,7 @@ tests:                {paths: ["test/*", "*_test.cpp"], junit: [build/junit.xml]
 vendored:             [third_party/json]
 owners:               {codeowners: meta/OWNERS}   # default: .github/CODEOWNERS etc. and MAINTAINERS
 blocking:             {primitives: [{name: os_sem_wait, timeout_arg_index: 1}], isr_predicates: [up_interrupt_context]}
+ffi:                  {binders: [load_symbol]}   # ctypes binders not detected from their body (2.6)
 sub_indexes:          {deps-slam: {excludes: [deps/slam/third_party]}}
 guard:                {validate: {tags: {req: {cross_reference: true}}}}   # the gate: docs/GUARD.md
 wiki:                 {title: My project, flows: [{entry: main, depth: 2}]}  # the wiki: docs/WIKI.md

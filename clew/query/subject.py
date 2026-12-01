@@ -50,6 +50,7 @@ from .corpus import CLASS_KINDS, file_subject, is_indexed_file, lookup_class
 ## the same discipline that made the `qualified` selector and its hint share one rule.
 from .recovery import bare_tail
 from .dossier import _dossier_conn, _macro_dossier
+from .ffi import binds as _ffi_binds
 from .kconfig import kconfig_space
 from .locks import lock_roster, runs_under_lock
 from .macros import MACRO_KIND, config_defaults_conn, macro_definitions_conn
@@ -574,7 +575,8 @@ def _enum_subject(
 ## @param kind `variable`, or `typedef`.
 ## @param qualified Optional selector naming one declaration by its definition spelling.
 ## @return The VariableSubject, or None when the name names no such row.
-## @version 3
+## v4: clew#92: ctypes bindings: binds
+## @version 4
 ## @utility
 def _variable_subject(
     conn: sqlite3.Connection,
@@ -625,6 +627,8 @@ def _variable_subject(
         provenance=symbol_provenance(conn, rows[0][0]),
         sites=sites,
         selector_note=note,
+        ## clew#92: a ctypes binding names its C function (the first, definition-first, site).
+        binds=_ffi_binds(conn, sites[0].file, sites[0].line, name) if sites else None,
     )
 
 

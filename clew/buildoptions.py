@@ -227,6 +227,8 @@ SECTION_DOCUMENT_OPTIONS: tuple[str, ...] = (
     "owners",
     ## R5-CORE C1 (2.0.0): a repository's own blocking primitives, ISR predicates, wait tokens.
     "blocking",
+    ## clew#92 (2.6): ctypes binder functions clew cannot detect from their body.
+    "ffi",
 )
 
 ## Options renamed in 2.0.0, refused naming the replacement rather than as unknown.

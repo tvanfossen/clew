@@ -188,6 +188,7 @@
    "owners": "list[OwnerRef]",
    "license": "LicenseRef | None",
    "same_key_sites": "list[KeySite]",
+   "bound_from": "list[FfiBinding]",
    "candidates": "list[Candidate]",
    "threads": "list[Thread]",
    "is_terminus": "bool",
@@ -239,6 +240,16 @@
    "id": "str",
    "meaning": "str",
    "tests": "list[str]"
+  },
+  "FfiBinding": {
+   "file": "str",
+   "line": "int",
+   "name": "str"
+  },
+  "FfiTarget": {
+   "symbol": "str",
+   "file": "str",
+   "line": "int | None"
   },
   "FileEntry": {
    "path": "str",
@@ -554,7 +565,8 @@
    "version": "str",
    "provenance": "str | None",
    "sites": "tuple[VariableSite, ...]",
-   "selector_note": "str | None"
+   "selector_note": "str | None",
+   "binds": "FfiTarget | None"
   }
  },
  "flow": {

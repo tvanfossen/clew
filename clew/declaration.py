@@ -277,6 +277,10 @@ SECTION_DOXYFILE = "doxyfile"
 ## `raises=@xrefitem exceptions ...` has its exception documentation read as event
 ## production until it can say the whole vocabulary itself.
 SECTION_EVENT_TAGS = "event_tags"
+## clew#92 (2.6): ctypes binder functions clew cannot detect from their body, `ffi: {binders: [...]}`.
+## Restated rather than imported from `ffibind` (this module stays free of its readers' imports);
+## `tests/test_declaration_validated.py` pins it to `ffibind.SECTION_FFI` / `FFI_KEYS`.
+SECTION_FFI = "ffi"
 
 
 ## Every section name this file format accepts. A DOCUMENT-level allow-list, and
@@ -315,6 +319,7 @@ KNOWN_SECTIONS = frozenset(
         SECTION_KCONFIG,
         SECTION_DOXYFILE,
         SECTION_EVENT_TAGS,
+        SECTION_FFI,
         "index_scope",
         SECTION_SUB_INDEXES,
     }
@@ -353,6 +358,7 @@ SECTION_KEYS: dict[str, frozenset[str]] = {
     SECTION_TESTS: TESTS_KEYS,
     SECTION_OWNERS: frozenset({"codeowners", "maintainers"}),
     SECTION_BLOCKING: frozenset({"primitives", "isr_predicates", "wait_tokens"}),
+    SECTION_FFI: frozenset({"binders"}),
 }
 
 ## THE ESCAPE HATCH AN OLDER CLEW NEEDS (B5, 1.1.0 merge review). `guard:` is new in 1.1.0,

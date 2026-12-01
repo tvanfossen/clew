@@ -57,8 +57,8 @@ milestone comes first.
 
 | issue | item | status | proposal |
 |---|---|---|---|
-| #72 | items 1-3: `*.flow.yaml` with system/actor lanes and `migrate-puml`; steps linked through bus tags with a `@context` discriminator; unresolved steps measured, plus a ratchet in `clew wiki check`; a guard rule that functions crossing a bus carry the tag | planned | — |
-| #92 | FFI call edges: a ctypes/cffi binding (`_bind("name")`, `lib.name`) or a Rust `extern "C"` declaration linked to the C function it names. Found with #91's language filter, which drops 3 coincidental Python->C++ edges on entropic | planned | — |
+| #72 | items 1-3: `*.flow.yaml` with system/actor lanes and `migrate-puml`; steps linked through bus tags with a `@context` discriminator; unresolved steps measured, plus a ratchet in `clew wiki check`; a guard rule that functions crossing a bus carry the tag | approved | [72](proposals/72-declared-flows.md) |
+| #92 | FFI call edges: a ctypes/cffi binding (`_bind("name")`, `lib.name`) or a Rust `extern "C"` declaration linked to the C function it names. Found with #91's language filter, which drops 3 coincidental Python->C++ edges on entropic | landed | [92](proposals/92-ffi-call-edges.md) |
 
 ## v2.7.0 — Variants, audiences, product tables
 
