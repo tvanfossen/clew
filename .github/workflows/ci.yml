@@ -6,7 +6,7 @@ on:
   push:
     branches: ["**"]
   pull_request:
-  workflow_call:
+  # clew#94: no `workflow_call`. release.yml no longer calls this workflow; it checks main's result.
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -16,22 +16,46 @@ permissions:
   contents: read
 
 jobs:
-  gate:
-    name: pre-commit (py${{ matrix.python-version }})
+  # clew#94 (owner Q/A 2026-12-01): ONE JOB PER NEED, NOT EVERYTHING PER LEG. Measured on 2.5.0
+  # (3fbffef3): the gate matrix ran every hook and the full suite on each of three legs, and the wiki
+  # job ran the suite a fourth time under coverage, so a release sha was tested 12 times. Static
+  # checks do not vary by interpreter and the integration tier does not either; the unit tier is
+  # where 3.10 / 3.11 / 3.12 resolve different dependencies (Sphinx 8.2.3), so only it runs on the
+  # matrix. Every test still runs on every push, exactly once per need. The local pre-commit gate
+  # is unchanged (both tiers, every hook).
+  #
+  # TIMEOUTS ARE PROVISIONAL at 30 minutes until each job's first measured run sets its own (the
+  # JUnit artifacts carry per-test times). A hung step must fail, not wait 6 hours.
+
+  static:
+    name: static (every hook but pytest)
     runs-on: ubuntu-24.04
-    # A HUNG STEP MUST FAIL, NOT WAIT. Without this the job inherits GitHub's 6-hour
-    # default, and a stalled `apt-get install doxygen` — observed once, on one runner of
-    # three, while the other two passed the same commit — blocks a release for hours while
-    # looking exactly like a slow one. That ambiguity is the real cost: nothing
-    # distinguishes "stuck" from "still going" until someone reads the step list by hand.
-    #
-    # 20 minutes is roughly 4x the observed full-matrix run (~2m of pytest plus setup) with
-    # room for a cold pre-commit cache, so a legitimately slow leg still passes and a wedged
-    # one fails inside a coffee break. Raise it if the suite grows, do not remove it.
-    #
-    # RAISED TO 30 (2.4.0, owner Q/A 2026-11-30): the suite grew. The 2.4.0 release run was
-    # cancelled when pre-commit (py3.10) reached 20 minutes with no test failed; py3.11 took 19m18s
-    # and py3.12 14m12s. The wiki job already has 30.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install doxygen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends doxygen
+      - name: Create .venv
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -e '.[dev]'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-3.12-${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: SKIP=pytest .venv/bin/pre-commit run --all-files --show-diff-on-failure
+
+  unit:
+    name: unit (py${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -39,38 +63,61 @@ jobs:
         python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: pyproject.toml
-
       - name: Install doxygen
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends doxygen
-
       - name: Create .venv
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/pip install -e '.[dev]'
+      - run: .venv/bin/python scripts/run_tests.py --tier unit
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  integration:
+    name: integration (${{ matrix.area }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # scripts/run_tests.py AREAS; tests/test_ci_tiers.py fails on a file in no area.
+        area: [races, trees, pipeline]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          path: ~/.cache/pre-commit
-          key: pre-commit-${{ matrix.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install doxygen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends doxygen
+      - name: Create .venv
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -e '.[dev]'
+      - run: .venv/bin/python scripts/run_tests.py --tier integration --area ${{ matrix.area }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: junit-integration-${{ matrix.area }}
+          path: build/junit-integration-${{ matrix.area }}.xml
 
-      - run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
-
-  # round 3, P6c: clew builds its OWN wiki from the checkout — the gate's tests with coverage,
-  # the last commit's change impact, then the composite action adopters use (installing this
-  # checkout, since the release it would pin is not published yet). The site is uploaded as an
-  # artifact, which pages.yml deploys to GitHub Pages after a green run on `main` (owner 2026-11-23;
-  # the deploy was meant to switch on at the 2.0.0 cut, owner 2026-11-16).
+  # round 3, P6c: clew builds its OWN wiki from the checkout. clew#94: the unit tier under per-test
+  # coverage here, the integration tier's results from its own jobs (merged into the one
+  # build/junit.xml `.clew.yaml` names), then the composite action adopters use. pages.yml deploys
+  # the artifact after a green run on `main` (owner 2026-11-23).
   wiki:
     name: wiki
+    needs: integration
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -82,13 +129,23 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - name: Tests with coverage (the wiki's evidence)
+      - name: Unit tier with coverage (the wiki's evidence)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends doxygen
           python -m venv .venv
           .venv/bin/pip install -e '.[dev]'
-          .venv/bin/python scripts/run_tests.py --coverage
+          .venv/bin/python scripts/run_tests.py --tier unit --coverage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: junit-integration-*
+          path: build/shards
+          merge-multiple: true
+      - name: Merge the tiers' results into build/junit.xml
+        run: |
+          .venv/bin/python scripts/merge_junit.py build/junit.xml build/junit-unit.xml \
+            build/shards/junit-integration-races.xml build/shards/junit-integration-trees.xml \
+            build/shards/junit-integration-pipeline.xml
       - name: Change impact of the last commit
         run: |
           .venv/bin/python -m clew guard impact --range HEAD~1..HEAD $(git diff --name-only HEAD~1 HEAD -- 'clew/*.py')

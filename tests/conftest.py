@@ -127,7 +127,8 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
 ## @brief Deselect `integration`-marked tests unless they were requested.
 ## @param config The pytest config object.
 ## @param items Collected test items (mutated in place).
-## @version 1
+## v2: clew#94: every test under tests/integration/ carries the marker, so -m selects the whole tier
+## @version 2
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Covers the tests that live in the DEFAULT files but still need a real
     pipeline run — the ones whose claim is about what a real extractor does, which
@@ -142,8 +143,15 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     @brief Drop `integration`-marked tests from a default run.
     @param config The pytest config object.
     @param items Collected test items (mutated in place).
-    @version 1
+    @version 2
     """
+    ## clew#94: THE DIRECTORY IS THE MARKER, made explicit. Its tests carry no decorator (the
+    ## directory alone opted them in), so `-m integration` missed 13 of its 78 and a CI shard
+    ## selecting the tier by marker would have run them nowhere. Every item under it is marked here.
+    integration_dir = Path(__file__).resolve().parent / INTEGRATION_DIR
+    for item in items:
+        if Path(str(item.fspath)).resolve().is_relative_to(integration_dir):
+            item.add_marker(INTEGRATION_MARK)
     if config.getoption(f"--{INTEGRATION_MARK}"):
         return
     deselected = [item for item in items if item.get_closest_marker(INTEGRATION_MARK)]

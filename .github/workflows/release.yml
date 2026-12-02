@@ -31,17 +31,38 @@ permissions:
   contents: read
 
 jobs:
-  # A tag must not be able to publish code that would not pass a PR. This calls
-  # the real CI workflow rather than repeating it.
+  # A tag must not be able to publish code that has not passed CI on `main`.
+  #
+  # clew#94 (owner Q/A 2026-12-01): THIS CHECKS THAT RESULT RATHER THAN RE-RUNNING IT. It used to
+  # call ci.yml, so a release sha already green on `main` ran the whole CI again (2.5.0's sha was
+  # tested 12 times). Now the tag publishes only when the CI workflow has a run for this exact
+  # commit on `main` that concluded `success`; a tag on a commit that never passed there is refused,
+  # by name.
   gate:
     # FORK GUARD. Deliberately written against `repository.fork` rather than a
-    # hardcoded `github.repository == 'owner/name'` string: the repository name
-    # is not yet known (see the @architect note above), and a name comparison
+    # hardcoded `github.repository == 'owner/name'` string: a name comparison
     # that is wrong fails CLOSED in the worst way — it silently never runs. A
     # fork that pushes a `v*` tag stops here, and since the fork also cannot
     # obtain an OIDC identity PyPI trusts, publishing is blocked twice over.
     if: ${{ !github.event.repository.fork }}
-    uses: ./.github/workflows/ci.yml
+    name: CI passed on main for this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Refuse unless CI concluded success on main for this sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          green=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&status=success" -q '.total_count')
+          if [ "${green:-0}" -lt 1 ]; then
+            echo "::error::no successful CI run on main for $SHA; push the commit to main and wait for CI before tagging"
+            exit 1
+          fi
+          echo "CI passed on main for $SHA ($green run(s))"
 
   publish:
     name: build + publish to PyPI

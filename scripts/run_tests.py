@@ -50,6 +50,69 @@ PYTEST_ARGS = ["-m", "pytest", "tests/", "-q", "--integration", "--junitxml=buil
 ## contexts it measured 3.9 GB on this suite.
 COVERAGE_ARGS = ["--cov=clew", "--cov-context=test", "--cov-report=xml:build/coverage.xml"]
 
+## clew#94 (owner Q/A 2026-12-01): the INTEGRATION TIER'S AREAS, one CI job each, run in parallel.
+## Every integration file is listed BY NAME (tests/test_ci_tiers.py fails on one listed in no area
+## or in two), so a new file is assigned deliberately and can never run in no job. Sized from the
+## measured durations (build/junit.xml, 2026-12-01): `races` is the two whole-checkout
+## concurrent-build tests (~520 s); `trees` builds real trees (~330 s); `pipeline` is the rest
+## (~460 s), including the integration-marked tests that live in default files.
+_INT = "tests/integration/"
+AREAS: dict[str, tuple[str, ...]] = {
+    "races": (_INT + "test_concurrent_builds.py",),
+    "trees": (_INT + "test_mattermost_tree.py", _INT + "test_conceptual_search.py"),
+    "pipeline": tuple(
+        _INT + name
+        for name in (
+            "test_aborted_build_cache.py",
+            "test_build_log.py",
+            "test_c_error_recovery.py",
+            "test_doxygen_splice.py",
+            "test_export_roundtrip.py",
+            "test_fixture_fidelity.py",
+            "test_gate_coverage_integration.py",
+            "test_in_scope_count.py",
+            "test_incremental_pipeline.py",
+            "test_indexcache_integration.py",
+            "test_manifest_replay_integration.py",
+            "test_parallel_shared_parse.py",
+            "test_rebuild_invariance.py",
+            "test_richness.py",
+            "test_robustness_integration.py",
+            "test_self_index.py",
+            "test_splice_inheritance.py",
+            "test_stdio_probe.py",
+            "test_sub_index_build.py",
+            "test_wheel_contents.py",
+        )
+    )
+    + ("tests/test_buildlock.py", "tests/test_macro_recovery.py"),
+}
+TIERS = ("all", "unit", "integration")
+
+
+##
+# @brief The pytest selection for a tier, and optionally one integration area.
+# @param tier all | unit | integration.
+# @param area An AREAS key (integration only), or None.
+# @return pytest arguments (paths, `--integration`, the marker expression).
+# @version 1
+def tier_args(tier: str, area: str | None = None) -> list[str]:
+    """THE MARKER, NOT THE DIRECTORY: every test under tests/integration/ carries `integration`
+    (tests/conftest.py), as do the marked tests in default files, so `-m integration` is the whole
+    tier and `-m "not integration"` the rest.
+
+    @brief Tier selection.
+    @return Arguments.
+    """
+    if area is not None and tier != "integration":
+        raise SystemExit("--area selects within --tier integration")
+    paths = list(AREAS[area]) if area is not None else ["tests/"]
+    marker = {"all": [], "unit": ["-m", "not integration"], "integration": ["-m", "integration"]}[
+        tier
+    ]
+    return [*paths, "--integration", *marker]
+
+
 ## The interpreter the gate uses. Kept as the default so `run_tests.py` with no arguments is
 ## exactly what the pre-commit hook runs, rather than approximately it.
 DEFAULT_PYTHON = REPO / ".venv" / "bin" / "python"
@@ -107,7 +170,8 @@ def _interpreter(spec: str | None) -> Path:
 ##
 # @brief Run the gate's pytest invocation, optionally under another interpreter.
 # @return The suite's exit status.
-# @version 1
+# v2: clew#94: --tier and --area, each writing its own JUnit; the default is the gate's run, unchanged
+# @version 2
 def main() -> int:
     """@brief Run both test tiers.
     @return Exit status from pytest.
@@ -129,6 +193,10 @@ def main() -> int:
         help="also write build/coverage.xml (Cobertura) for the wiki; CI's wiki job uses it",
     )
     parser.add_argument(
+        "--tier", choices=TIERS, default="all", help="unit | integration | all (the gate)"
+    )
+    parser.add_argument("--area", choices=sorted(AREAS), help="one integration area (CI's shards)")
+    parser.add_argument(
         "extra",
         nargs=argparse.REMAINDER,
         help="further pytest arguments, appended after the mandatory ones",
@@ -136,7 +204,20 @@ def main() -> int:
     args = parser.parse_args()
 
     python = _interpreter(args.python)
-    cmd = [str(python), *PYTEST_ARGS, *(COVERAGE_ARGS if args.coverage else []), *args.extra]
+    ## The gate (`--tier all`, the default) runs exactly what it always has; a tier or area run
+    ## writes its own JUnit, so CI's shards can be merged without overwriting each other.
+    if args.tier == "all" and args.area is None:
+        selection = PYTEST_ARGS
+    else:
+        name = "-".join(x for x in (args.tier, args.area) if x)
+        selection = [
+            "-m",
+            "pytest",
+            *tier_args(args.tier, args.area),
+            "-q",
+            f"--junitxml=build/junit-{name}.xml",
+        ]
+    cmd = [str(python), *selection, *(COVERAGE_ARGS if args.coverage else []), *args.extra]
     ## PRINTED, so the command in the scrollback is the command that ran. A wrapper that hides
     ## its invocation makes "what did you actually run?" unanswerable after the fact.
     print(f"$ {' '.join(cmd)}", flush=True)

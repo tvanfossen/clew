@@ -70,8 +70,11 @@ def test_ci_builds_clews_own_wiki_and_does_not_deploy_it_yet() -> None:
     assert "./.github/actions/wiki" in uses
     assert any(u.startswith("actions/upload-artifact@") for u in uses)
     assert not any("deploy-pages" in u for u in uses), "Pages deploys at the 2.0.0 cut, not before"
-    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "run_tests.py --coverage" in text
+    ## SPEC CHANGED (clew#94, owner Q/A 2026-12-01): the wiki job runs the unit tier under coverage
+    ## and takes the integration tier's results from its own jobs, so the property is checked on
+    ## the job's steps (a `run_tests.py` call with `--coverage`) rather than one exact command line.
+    runs = [str(s.get("run", "")) for s in job["steps"]]
+    assert any("run_tests.py" in r and "--coverage" in r for r in runs)
 
 
 def test_the_declaration_header_states_what_is_configured() -> None:
