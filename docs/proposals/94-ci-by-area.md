@@ -1,6 +1,6 @@
 # #94 CI split by functional area; the suite runs once per need, not once per leg
 
-status: approved (owner Q/A 2026-12-01)
+status: landed (2.6)
 milestone: v2.6.0
 
 ## Problem
