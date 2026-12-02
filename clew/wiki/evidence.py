@@ -140,6 +140,8 @@ class RequirementEvidence:
     implementer_sites: tuple[tuple[str, str, int], ...] = ()
     declared_tests: tuple[str, ...] = ()
     measured_tests: tuple[str, ...] = ()
+    ## clew#85 item 5 (2.7): what a measured link stands for: `test`, or `file` (Ceedling).
+    measured_level: str = "test"
     inferred_tests: tuple[str, ...] = ()
     extent: tuple[tuple[str, tuple[str, ...]], ...] | None = None
     ## Per inferred test, the fewest calls between it and an implementer (round 4).
@@ -272,7 +274,8 @@ def parse_mutations(path: Path) -> list[tuple[str, str, bool]]:
 ## v4: implementer sites.
 ## v5: per-test extent from coverage contexts (round 4).
 ## v6: per-test call distance for inferred links.
-## @version 6
+## v7: clew#85 item 5: the level a measured link stands for
+## @version 7
 ## @req REQ-DDB-WIKI-002
 def requirement_evidence(
     db: Path | str,
@@ -313,6 +316,7 @@ def requirement_evidence(
                     inferred_tests=_of_kind(kinds, "inferred"),
                     extent=reports.extent(impls, inferred),
                     distance=tuple(sorted((t, v[2]) for t, v in inferred.items())),
+                    measured_level=inputs.coverage_granularity if inputs is not None else "test",
                 )
             )
     return out

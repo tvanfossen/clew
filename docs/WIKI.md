@@ -314,6 +314,7 @@ tests:                          # top level: the index and the wiki read it
   results:                    # each DECLARED: ctest | tap | catch2 | pytest-json | ceedling | unity | ctrf
     - {format: ctest, path: build/Testing/Test.xml}
   coverage: build/coverage.xml          # Cobertura
+  coverage_granularity: test            # or `file` when each context is a test file (Ceedling, 2.7)
   gcov: ["build/**/*.gcov", build/cov.json.gz]
   mapping: docs/req_tests.yaml          # {REQ: [test]} or a `req,test` CSV
   features: ["tests/features/**/*.feature"]      # Gherkin: @REQ-ID tags
@@ -346,6 +347,7 @@ wiki:
   entry_point_depth: 2          # every console script / main / thread entry is a flow this deep (0 = off)
   tooling: ["scripts/*", "tools/*"]   # entry points here are grouped as Tooling
   flows_declared: [docs/flows/*.flow.yaml]   # cross-system flows you write (2.6): see below
+  sphinx: {extensions: [my_directives], paths: [docs/ext], conf: {}}   # your own Sphinx extensions (2.7): see below
   flows:                        # roots you choose, added to the entry points
     - entry: load               # bare name; `qualified:` or `file:` selects one identity
       measured_depth: 6         # per flow; inherits `measured_depth` / `measured_steps` (`max_steps:`)
@@ -579,3 +581,47 @@ A library requirement maps to a row in one of two ways:
 Each row lists the requirements mapped to it. A row with none is flagged `unmapped`. A `master:`
 naming a row the table does not have is a `clew wiki check` problem. Audiences can drop the page
 (`drop: [master]`).
+
+## A repository's own Sphinx extensions (2.7)
+
+Prose written against directives clew does not load builds once the repository names them. The
+directives may be its own or Breathe's.
+
+```yaml
+wiki:
+  sphinx:
+    extensions: [my_directives, breathe]   # loaded after clew's own
+    paths: [docs/ext]                      # inside the repository; put first on sys.path
+    conf: {breathe_default_project: lib}   # extra conf.py settings
+```
+
+- `conf` may not set a setting clew owns, such as `extensions`, `source_suffix`, `html_extra_path`
+  or the theme's settings. Such a key is refused by name.
+- A path outside the repository is refused.
+- An extension is the repository's own code, running at build time: the same trust as
+  `clew index` (docs/SECURITY.md). Build a wiki only for a repository you would build.
+
+## Ceedling coverage, at file level (2.7)
+
+Measured test links need per-test coverage: an LCOV whose `TN:` sections each name one test.
+Ceedling's gcov plugin does not write that; its unit is a test **runner**, one test file. The
+honest recipe runs gcov once per runner and names each section by its test file:
+
+```sh
+for runner in build/test/out/test_*.out; do
+  name=$(basename "$runner" .out)
+  find build/test/out -name '*.gcda' -delete
+  "$runner"
+  lcov --capture --directory build/test/out --test-name "$name" --output-file "build/lcov/$name.info"
+done
+lcov $(printf -- '--add-tracefile %s ' build/lcov/*.info) --output-file build/per-test.info
+```
+
+```yaml
+tests:
+  contexts: build/per-test.info
+  coverage_granularity: file     # each TN: names a test file, not a test
+```
+
+With `coverage_granularity: file`, every link the coverage makes reads **measured at file level**,
+never as a per-test claim. The default, `test`, keeps today's per-test meaning.

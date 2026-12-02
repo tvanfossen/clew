@@ -175,6 +175,8 @@ TESTS_KEYS = frozenset(
         "features",
         "layers",
         "min_layers",
+        ## clew#85 item 5 (2.7): `test` (default) or `file`: what one coverage context stands for.
+        "coverage_granularity",
         "evidence_fields",
         "infer_depth",
         "contexts",

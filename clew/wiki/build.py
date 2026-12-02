@@ -1238,7 +1238,8 @@ def commit_published(repo_root: Path, commit: str) -> bool | None:
 ## v7: myst_heading_anchors (P6, owner Q/A 2026-11-20)
 ## v8: remove the empty _sources Sphinx 8.2 creates (v2.0.0 release CI)
 ## v9: Sphinx tags, for an internal audience's `{only}` prose (clew#85 item 2)
-## @version 9
+## v10: clew#85 item 4: the repository's extensions, settings and paths
+## @version 10
 ## @utility
 def _render(
     source: Path,
@@ -1278,8 +1279,17 @@ def _render(
         "html_show_sourcelink": False,
         **sphinx_settings(config.theme, repo_root, source),
     }
+    ## clew#85 item 4: the repository's own extensions after clew's, its settings beside them (a key
+    ## clew sets is refused at config time and asserted here), its import paths first on sys.path.
+    settings["extensions"] = [*settings["extensions"], *config.sphinx.extensions]
+    overlap = set(config.sphinx.conf) & set(settings)
+    if overlap:
+        raise ValueError(f"wiki.sphinx.conf may not set {', '.join(sorted(overlap))}")
+    settings.update(config.sphinx.conf)
+    paths = [str((Path(repo_root) / p).resolve()) for p in config.sphinx.paths]
+    prelude = f"import sys\nsys.path[:0] = {paths!r}\n" if paths else ""
     (source / "conf.py").write_text(
-        "".join(f"{k} = {v!r}\n" for k, v in settings.items()), encoding="utf-8"
+        prelude + "".join(f"{k} = {v!r}\n" for k, v in settings.items()), encoding="utf-8"
     )
     ## THE BUILD CACHE BESIDE THE SITE, NOT IN IT: with no `-d`, sphinx-build wrote its pickled
     ## doctrees into the published directory (87.1 MB of 191). And A FRESH DIRECTORY, SWAPPED IN:

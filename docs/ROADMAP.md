@@ -65,7 +65,7 @@ milestone comes first.
 
 | issue | item | status | proposal |
 |---|---|---|---|
-| #85 | #72 items 4-7 and 9: `--variant`; audiences that drop sections, plus internal-only prose; `requirements.master`; `wiki.sphinx.extensions`; Ceedling per-test coverage | approved | [85](proposals/85-variants-audiences.md) |
+| #85 | #72 items 4-7 and 9: `--variant`; audiences that drop sections, plus internal-only prose; `requirements.master`; `wiki.sphinx.extensions`; Ceedling per-test coverage | landed | [85](proposals/85-variants-audiences.md) |
 | #68 | item 4: export to an issue tracker as a sync target (items 1-3 landed in 2.x) | approved | [68](proposals/68-tracker-export.md) |
 
 ## v2.8.0 — Guard profiles

@@ -461,7 +461,8 @@ def test_link(name: str, hrefs: dict[str, str]) -> str:
 ## @param row The evidence row.
 ## @param test The test.
 ## @return HTML ("" for a tagged link).
-## @version 1
+## v2: clew#85 item 5: measured at file level
+## @version 2
 ## @req REQ-DDB-WIKI-022
 def via(row: Any, test: str) -> str:
     """@brief Link kind. @return HTML."""
@@ -471,7 +472,11 @@ def via(row: Any, test: str) -> str:
         ("inferred", row.inferred_tests),
     ):
         if test in tests:
-            return f' <span class="via via-{kind}" title="linked by {kind}">{kind}</span>'
+            ## clew#85 item 5: a file-level measurement never reads as a per-test one.
+            words = kind
+            if kind == "measured" and getattr(row, "measured_level", "test") == "file":
+                words = "measured at file level"
+            return f' <span class="via via-{kind}" title="linked by {words}">{words}</span>'
     return ""
 
 

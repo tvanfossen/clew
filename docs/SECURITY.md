@@ -66,6 +66,10 @@ their environments and forces the settings that turn them into arbitrary-executi
 no sandbox and none is planned; a sandbox is the operator's to provide, with a container or a
 restricted user.
 
+Since 2.7, `clew wiki build` can also load a repository's own Sphinx extensions
+(`wiki.sphinx.extensions`, from paths inside the repository). They are that repository's code,
+running at build time, under the same trust.
+
 ### 2. The process environment is in scope
 
 Subprocesses inherit the environment clew was started in. Run as the MCP plugin, that is the

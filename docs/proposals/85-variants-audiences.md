@@ -1,6 +1,6 @@
 # #85 Variants, section-dropping audiences, a product table, Sphinx extensions, Ceedling coverage
 
-status: approved (owner Q/A 2026-12-01)
+status: landed (2.7)
 milestone: v2.7.0
 
 ## Problem
@@ -70,3 +70,23 @@ Each item is RED first:
    per-test `TN:`.
 
 Owner Q/A 2026-12-01: 1. a site per variant under `<out>/<variant>/`; 2. Sphinx's own `only` directive; 3. `wiki.sphinx.extensions` allowed, with the trust stated; 4. a Ceedling recipe plus `tests.coverage_granularity: file`.
+
+## As built
+- 1, variants (77f8b289):
+  - `requirements.variants` (build version 17);
+  - `clew wiki build --variant` builds from a variant-filtered copy of the index into
+    `<out>/<variant>/`, Markdown too;
+  - `tests.junit` per variant;
+  - `clew guard coverage --variant`, where another variant's tags are neither covered nor orphans.
+- 2, audiences (a84d9c7c):
+  - `drop`: the pages are removed before the render (site and search) and leave the nav;
+  - links into a dropped section are unwrapped, including MyST's `#x.md` form for an unresolved
+    link;
+  - `internal: true` adds the Sphinx `internal` tag and shows internal flows.
+- 3, the product table (77dcc3f6):
+  - `requirements.master` gets a "Product table" page and `clew wiki check` problems;
+  - the gate accepts a master row as a `satisfies` target, found by a test written for it.
+- 4, Sphinx (this commit): `wiki.sphinx {extensions, conf, paths}`. A key clew sets is refused,
+  paths stay in the repository, and the trust is stated in SECURITY.md.
+- 5, Ceedling (this commit): the recipe plus `tests.coverage_granularity: file`. Measured links
+  read "measured at file level".

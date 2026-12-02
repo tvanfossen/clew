@@ -43,6 +43,8 @@ _TOP = {
     "adrs",
     ## clew#72 (2.6): globs of declared cross-system flows (`*.flow.yaml`).
     "flows_declared",
+    ## clew#85 item 4 (2.7): the repository's own Sphinx extensions and settings.
+    "sphinx",
     "doc_kinds",
     ## R5-CFG C1-C5, C7, C8, W6 (2.0.0): the numbers the build used to assume.
     "measured_depth",
@@ -240,6 +242,9 @@ class EvidenceInputs:
     infer_depth: int | None = None
     contexts: str | None = None
     traces: tuple[str, ...] = ()
+    ## clew#85 item 5 (2.7): `file` when a coverage context names a test FILE (Ceedling's gcov runs
+    ## one runner per file), so a measured link is claimed at file level, never per test.
+    coverage_granularity: str = "test"
 
 
 ## @brief The site's theme (W13).
@@ -289,6 +294,44 @@ class SourceSpec:
     id: str = ""
     doc: str = "doc"
     req: str = ""
+
+
+## The conf.py settings clew sets itself, which `wiki.sphinx.conf` may not override (clew#85 item 4):
+## overriding one would undo what the site depends on (its sources, its exports, its theme).
+SPHINX_OWNED = frozenset(
+    {
+        "project",
+        "extensions",
+        "source_suffix",
+        "myst_heading_anchors",
+        "exclude_patterns",
+        "html_context",
+        "html_extra_path",
+        "html_copy_source",
+        "html_show_sourcelink",
+        "html_theme",
+        "html_theme_path",
+        "html_theme_options",
+        "html_static_path",
+        "html_css_files",
+        "html_js_files",
+        "templates_path",
+        "html_title",
+        "html_favicon",
+        "html_logo",
+    }
+)
+
+
+## @brief A repository's own Sphinx extensions, settings and import paths (clew#85 item 4).
+## @version 1
+@dataclass(frozen=True)
+class SphinxSpec:
+    """@brief Extensions loaded after clew's, extra conf.py settings, repo-relative sys.path entries."""
+
+    extensions: tuple[str, ...] = ()
+    conf: dict[str, Any] = field(default_factory=dict)
+    paths: tuple[str, ...] = ()
 
 
 ## @brief The in-repository product table (`requirements.master`, clew#85 item 3).
@@ -437,6 +480,8 @@ class WikiConfig:
     flows_declared: tuple[str, ...] = ()
     ## clew#85 item 3 (2.7): the in-repository product table, from `requirements.master`.
     master: MasterSpec | None = None
+    ## clew#85 item 4 (2.7): the repository's own Sphinx extensions and settings.
+    sphinx: SphinxSpec = field(default_factory=SphinxSpec)
 
 
 ## @brief Read and validate a repository's `wiki:` section.
@@ -477,7 +522,8 @@ class WikiConfig:
 ## v31: wiki.check.unresolved_steps (clew#72 D4, 2.6)
 ## v32: clew#85 item 1: build variants: tests.junit per variant
 ## v33: clew#85 item 3: the in-repository product table
-## @version 33
+## v34: clew#85 item 4: wiki.sphinx
+## @version 34
 ## @req REQ-DDB-WIKI-003
 def load_wiki_config(
     repo_root: Path, config_path: Path | None = None
@@ -519,6 +565,7 @@ def load_wiki_config(
         sources=_entries(raw, "sources", _SOURCE, ("name", "path"), _source, problems),
         catalogs=_pinned_catalogs(requirements),
         master=_master(requirements.get("master"), problems),
+        sphinx=_sphinx(raw.get("sphinx"), Path(repo_root), problems),
         rules=_entries(raw, "rules", _RULE, ("id",), _rule, problems),
         inputs=_inputs(tests, problems),
         theme=_theme(raw.get("theme") or {}, problems),
@@ -870,6 +917,55 @@ def _pinned_catalogs(requirements: dict[str, Any]) -> tuple[CatalogSpec, ...]:
     )
 
 
+## @brief Parse `wiki.sphinx` (clew#85 item 4).
+## @param raw The value.
+## @param repo_root The repository, which every path must stay inside.
+## @param problems Appended to.
+## @return The spec (empty when not declared).
+## @version 1
+## @utility
+def _sphinx(raw: Any, repo_root: Path, problems: list[str]) -> SphinxSpec:
+    """AN EXTENSION IS THE REPOSITORY'S OWN CODE, RUN AT BUILD TIME, the same trust as `clew index`
+    (docs/SECURITY.md). Refused, each by name: a key other than extensions / conf / paths, a path
+    outside the repository, a conf key clew sets itself.
+
+    @brief Parse the Sphinx section.
+    @return Spec.
+    """
+    from .._common import within_repo
+
+    if raw is None:
+        return SphinxSpec()
+    if not isinstance(raw, dict):
+        problems.append("`wiki.sphinx` must be {extensions, conf, paths}")
+        return SphinxSpec()
+    problems += _unknown(raw, {"extensions", "conf", "paths"}, "wiki.sphinx")
+    conf = raw.get("conf") or {}
+    if not isinstance(conf, dict):
+        problems.append("`wiki.sphinx.conf` must be a mapping of conf.py settings")
+        conf = {}
+    owned = sorted(set(conf) & SPHINX_OWNED)
+    if owned:
+        problems.append(
+            f"`wiki.sphinx.conf` may not set {', '.join(owned)}: clew sets it for the site"
+        )
+    paths = _strings(raw, "paths", (), "wiki.sphinx", problems)
+    outside = [
+        p
+        for p in paths
+        if within_repo(repo_root / p, repo_root, setting=f"wiki.sphinx.paths {p}") is None
+    ]
+    if outside:
+        problems.append(
+            f"`wiki.sphinx.paths` must stay inside the repository; outside: {', '.join(outside)}"
+        )
+    return SphinxSpec(
+        extensions=_strings(raw, "extensions", (), "wiki.sphinx", problems),
+        conf={k: v for k, v in conf.items() if k not in SPHINX_OWNED},
+        paths=tuple(p for p in paths if p not in outside),
+    )
+
+
 ## @brief Parse `requirements.master` (clew#85 item 3).
 ## @param raw The value.
 ## @param problems Appended to.
@@ -1192,7 +1288,8 @@ def _role(raw: Any, where: str, problems: list[str]) -> str:
 ## v4 (round 4): an omitted `infer_depth` is the full transitive closure (None), not 2 hops.
 ## v5 (2.0.0): list keys through `_strings`; `min_layers: 0` is 0, not "off".
 ## v6: names the top-level tests: section (2.0.0, R5-CFG F20)
-## @version 6
+## v7: clew#85 item 5: tests.coverage_granularity
+## @version 7
 ## @utility
 def _inputs(tests: dict[str, Any], problems: list[str]) -> EvidenceInputs:
     """A RESULT FORMAT IS DECLARED, so an entry without one is a problem, never a sniffed guess.
@@ -1229,7 +1326,24 @@ def _inputs(tests: dict[str, Any], problems: list[str]) -> EvidenceInputs:
         infer_depth=_infer_depth(tests),
         contexts=str(tests["contexts"]) if tests.get("contexts") else None,
         traces=_strings(tests, "traces", (), "tests", problems),
+        coverage_granularity=_granularity(tests.get("coverage_granularity"), problems),
     )
+
+
+## @brief Parse `tests.coverage_granularity` (clew#85 item 5).
+## @param raw The value, or None.
+## @param problems Appended to.
+## @return `test` or `file`.
+## @version 1
+## @utility
+def _granularity(raw: Any, problems: list[str]) -> str:
+    """@brief Parse the granularity. @return Value."""
+    if raw is None:
+        return "test"
+    if raw not in ("test", "file"):
+        problems.append(f"`tests.coverage_granularity` is {raw!r}; it must be `test` or `file`")
+        return "test"
+    return str(raw)
 
 
 ## @brief The call-graph inference depth a `tests` block declares.
