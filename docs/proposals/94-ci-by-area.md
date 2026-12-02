@@ -1,6 +1,6 @@
 # #94 CI split by functional area; the suite runs once per need, not once per leg
 
-status: approved (owner Q/A 2026-12-01)
+status: landed (2.6)
 milestone: v2.6.0
 
 ## Problem
@@ -62,3 +62,30 @@ runner minutes, before and after.
    the evidence.
 2. Release reuses main's green CI run, and no release branch is pushed.
 3. On the roadmap now, before 2.7.
+
+## As built
+- 17487e61: the layout. Pushed on feat/2.1.0 (owner Q/A 2026-12-01) for the measured first run.
+- First run, 46809192485 on 17487e61, every job green:
+
+  | job | minutes | tests |
+  |---|---|---|
+  | static (every hook but pytest) | 4.1 | — |
+  | unit py3.10 / 3.11 / 3.12 | 4.3 / 6.7 / 6.8 | 3,929 passed + 2 skipped each, 81 deselected |
+  | integration races / trees / pipeline | 8.4 / 6.1 / 3.7 | 3 / 12 / 66 |
+  | wiki (after integration) | 9.8 | unit tier under coverage, 370 s |
+
+  `merge_junit`: 4,012 cases from 4 shards, which is 3,931 unit + 81 integration. None lost, none
+  doubled.
+- Before and after, the 2.5.0 release-branch run (the fast one) against the run above:
+  - wall clock to the last job: 21.8 min -> 18.2 min;
+  - runner minutes summed: 76.8 -> 50.4;
+  - longest job: 21.8 -> 9.8 min;
+  - full-suite executions per push: 4 -> 1.
+
+  At release, the 3 CI runs of one sha (12 suite runs) become 1 CI run: release.yml checks main's.
+- Timeouts, set from that run at about 2.5x each job's time, which covers the 1.6x slow runner
+  measured at 2.5.0:
+  - static 15 min (measured 4.1);
+  - unit 20 (6.8);
+  - integration 20 (8.4);
+  - wiki 25 (9.8).

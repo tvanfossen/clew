@@ -58,7 +58,7 @@ milestone comes first.
 | issue | item | status | proposal |
 |---|---|---|---|
 | #72 | items 1-3: `*.flow.yaml` with system/actor lanes and `migrate-puml`; steps linked through bus tags with a `@context` discriminator; unresolved steps measured, plus a ratchet in `clew wiki check`; a guard rule that functions crossing a bus carry the tag | landed | [72](proposals/72-declared-flows.md) |
-| #94 | CI by functional area: static checks once, the unit tier on the 3.10–3.12 matrix, the integration tier once sharded by area, the wiki reusing the evidence; release reuses main's green run (2.5.0's sha was tested 12 times) | approved | [94](proposals/94-ci-by-area.md) |
+| #94 | CI by functional area: static checks once, the unit tier on the 3.10–3.12 matrix, the integration tier once sharded by area, the wiki reusing the evidence; release reuses main's green run (2.5.0's sha was tested 12 times) | landed | [94](proposals/94-ci-by-area.md) |
 | #92 | FFI call edges: a ctypes/cffi binding (`_bind("name")`, `lib.name`) or a Rust `extern "C"` declaration linked to the C function it names. Found with #91's language filter, which drops 3 coincidental Python->C++ edges on entropic | landed | [92](proposals/92-ffi-call-edges.md) |
 
 ## v2.7.0 — Variants, audiences, product tables

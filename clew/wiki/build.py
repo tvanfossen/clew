@@ -148,7 +148,8 @@ def build_wiki(
 ## v20: clew#72 D2: declared flow pages
 ## v21: clew#72 D4: declared pages resolve their steps against the index
 ## v22: clew#85 item 1: build variants: a variant's JUnit
-## @version 22
+## v23: clew#85 item 2: internal flows and dropped sections
+## @version 23
 ## @utility
 def _build_site(
     repo_root: Path,
@@ -210,7 +211,10 @@ def _build_site(
         root_name(otlp): (rel, otlp) for rel, otlp in load_traces(repo_root, config.inputs.traces)
     }
     test_specs = _test_flows(db, facts, frozenset(traces), config.trace_depth)
-    specs = [*_all_flows(repo_root, db, config), *test_specs]
+    from .audience import visible_to
+
+    ## clew#85 item 2: an internal flow only for an internal audience.
+    specs = [s for s in (*_all_flows(repo_root, db, config), *test_specs) if visible_to(s, rules)]
     coverage = _coverage(repo_root, config)
     ## P5.6: THE GRAPH BEFORE THE FLOWS, so a flow's block lanes are the map's blocks.
     graph = build_graph(
@@ -255,6 +259,7 @@ def _build_site(
     pages += [
         declared_flow_page(d, source, config, commit, db)
         for d in declared_flows(repo_root, config.flows_declared)
+        if visible_to(d, rules)
     ]
     unmatched = tuple(
         (rel, root)
@@ -384,7 +389,12 @@ def _build_site(
         sections.insert(1, _product_section(repo_root, db, config, rules, source, linked))
     if config.sources:
         sections.append(nodes_page(trace, config, source))
-    _write_index(source, config, trace, [s for s in sections if s], len(pages))
+    ## clew#85 item 2: an audience's dropped sections leave the source (so the site and its search)
+    ## and the nav before the index is written.
+    from .audience import drop_sections, unwrap_dropped
+
+    sections = drop_sections(source, [s for s in sections if s], rules.drop)
+    _write_index(source, config, trace, sections, len(pages))
     write_exports(
         source / "_extra",
         trace,
@@ -398,7 +408,15 @@ def _build_site(
         else "",
         "clew_minimap_lit": _lit(pages, graph, config),
     }
-    html = _render(source, site_dir / "html", config, repo_root, context)
+    html = _render(
+        source,
+        site_dir / "html",
+        config,
+        repo_root,
+        context,
+        ("internal",) if rules.internal else (),
+    )
+    unwrap_dropped(html, rules.drop)
     ## #72 item 12 (2.1): the run's evidence summary, beside the site, for a CI summary tab.
     _write_ci_summary(summary or site_dir / "summary.md", repo_root, config, trace.evidence)
     if version:
@@ -1214,10 +1232,16 @@ def commit_published(repo_root: Path, commit: str) -> bool | None:
 ## v6 (2.0.0, S8): the `clew` domain extension.
 ## v7: myst_heading_anchors (P6, owner Q/A 2026-11-20)
 ## v8: remove the empty _sources Sphinx 8.2 creates (v2.0.0 release CI)
-## @version 8
+## v9: Sphinx tags, for an internal audience's `{only}` prose (clew#85 item 2)
+## @version 9
 ## @utility
 def _render(
-    source: Path, html: Path, config: WikiConfig, repo_root: Path, context: dict | None = None
+    source: Path,
+    html: Path,
+    config: WikiConfig,
+    repo_root: Path,
+    context: dict | None = None,
+    tags: tuple[str, ...] = (),
 ) -> Path:
     """THE ONLY SPHINX IMPORT, so everything else runs without the extra.
 
@@ -1260,7 +1284,9 @@ def _render(
     if fresh.exists():
         shutil.rmtree(fresh)
     doctrees = html.with_name("_doctrees")
-    if build_main(["-q", "-b", "html", "-d", str(doctrees), str(source), str(fresh)]) != 0:
+    ## clew#85 item 2: Sphinx tags (`internal` for an internal audience) select `{only}` blocks.
+    tagged = [arg for tag in tags for arg in ("-t", tag)]
+    if build_main(["-q", "-b", "html", *tagged, "-d", str(doctrees), str(source), str(fresh)]) != 0:
         raise ValueError(f"sphinx-build failed for {source}")
     ## FOUND IN CI (v2.0.0 release run, Python 3.11/3.12): Sphinx 8.2 creates `_sources` whenever
     ## the builder copies sources at all, even with html_copy_source off, and leaves it EMPTY

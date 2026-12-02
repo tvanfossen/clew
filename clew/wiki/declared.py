@@ -39,7 +39,7 @@ import yaml
 PARTICIPANT_KINDS = ("actor", "system", "library")
 ## Frame kinds, the set Mermaid and PlantUML share.
 FRAME_KINDS = ("loop", "alt", "opt", "par", "group", "critical", "break")
-_TOP_KEYS = frozenset({"title", "intent", "participants", "sequence"})
+_TOP_KEYS = frozenset({"title", "intent", "participants", "sequence", "internal"})
 _PARTICIPANT_KEYS = frozenset({"id", "kind", "label", "box"})
 _STEP_KEYS = frozenset({"from", "to", "label", "bus", "context", "reply"})
 _FRAME_KEYS = frozenset({"kind", "label", "sequence", "else"})
@@ -136,6 +136,8 @@ class DeclaredFlow:
     sequence: tuple[Any, ...]
     intent: str = ""
     lanes_by_id: dict[str, Participant] = field(default_factory=dict, compare=False)
+    ## clew#85 item 2 (2.7): shown only to an internal audience.
+    internal: bool = False
 
     ## @brief Every step, in document order, frames flattened.
     ## @return Steps.
@@ -257,7 +259,8 @@ class _Reader:
     ## @brief The whole flow.
     ## @param node The document node.
     ## @return The flow.
-    ## @version 1
+    ## v2: clew#85 item 2: internal flows and dropped sections
+    ## @version 2
     ## @utility
     def flow(self, node: Any) -> DeclaredFlow:
         """@brief Read the document. @return Flow."""
@@ -273,6 +276,7 @@ class _Reader:
             source=self.rel,
             title=self.text(top["title"], "title", required=True),
             intent=self.text(top.get("intent"), "intent"),
+            internal=self.text(top.get("internal"), "internal").lower() == "true",
             participants=participants,
             sequence=sequence,
             lanes_by_id=dict(self.lanes),

@@ -402,6 +402,8 @@ wiki:
     accepted: [MIT, Apache-2.0] # else docs/sbom.toml's `accepted`; without either nothing is called unaccepted
   audiences:
     partner: {exclude_bodies: true, exclude_requirement_text: true, exclude_owners: true}
+    reviewer: {drop: [requirements, impact, tests]}   # whole sections left out (2.7)
+    staff: {internal: true}                           # sees internal-only prose and flows (2.7)
 ```
 
 `--audience NAME` applies an audience's redaction to every output, exports included:
@@ -410,6 +412,21 @@ removes requirement titles and criteria; `exclude_owners` removes the CODEOWNERS
 names from the map's Owners lens and the file pages. A source link is dropped when the repository has a
 remote and no remote branch holds the commit it would name, so a published site never links a
 404.
+
+Audiences can also select content rather than only redact it (2.7):
+
+- **`drop`** names whole sections to leave out: `requirements`, `flows`, `tests`, `impact`,
+  `map`, `architecture`, `api`, `sbom`, `nodes`, `product`.
+  - A dropped section's pages are never part of that site, so they appear in neither the nav nor
+    the search.
+  - A link a kept page carries into one is reduced to its text, so it never leads to a missing
+    page.
+  - `docs` cannot be dropped, since prose is chosen by `wiki.docs`.
+- **`internal: true`** shows internal-only prose and flows; any other audience, and the default
+  site, leaves them out.
+  - Prose uses Sphinx's own `only` directive, ```` ```{only} internal ```` in Markdown or
+    `.. only:: internal` in reStructuredText.
+  - A `wiki.flows` entry or a declared flow file is marked `internal: true`.
 
 ## Theme
 

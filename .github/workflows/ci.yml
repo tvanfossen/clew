@@ -24,13 +24,15 @@ jobs:
   # matrix. Every test still runs on every push, exactly once per need. The local pre-commit gate
   # is unchanged (both tiers, every hook).
   #
-  # TIMEOUTS ARE PROVISIONAL at 30 minutes until each job's first measured run sets its own (the
-  # JUnit artifacts carry per-test times). A hung step must fail, not wait 6 hours.
+  # TIMEOUTS, MEASURED (first run 46809192485 on 17487e61), each about 2.5x its job's time, which
+  # covers the 1.6x slow runner seen at 2.5.0: static 4.1 min -> 15; unit 6.8 (py3.12) -> 20;
+  # integration 8.4 (races) -> 20; wiki 9.8 -> 25. A hung step must fail, not wait 6 hours. Raise one
+  # from a new measurement, never by feel.
 
   static:
     name: static (every hook but pytest)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -56,7 +58,7 @@ jobs:
   unit:
     name: unit (py${{ matrix.python-version }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -82,7 +84,7 @@ jobs:
   integration:
     name: integration (${{ matrix.area }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -119,7 +121,7 @@ jobs:
     name: wiki
     needs: integration
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

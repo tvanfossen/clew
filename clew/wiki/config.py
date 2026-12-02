@@ -141,6 +141,8 @@ _FLOW = {
     "intent",
     "scenario",
     "example",
+    ## clew#85 item 2 (2.7): shown only to an internal audience.
+    "internal",
 }
 ## The words a Gherkin step line begins with.
 GHERKIN_KEYWORDS = ("Given", "When", "Then", "And", "But")
@@ -160,7 +162,23 @@ _RESULT = {"format", "path"}
 _SOURCE = {"name", "path", "items", "id", "doc", "req"}
 _RULE = {"id", "title", "status", "url", "requirements"}
 _LINKS = {"template"}
-_AUDIENCE = {"exclude_bodies", "exclude_requirement_text", "exclude_owners"}
+_AUDIENCE = {"exclude_bodies", "exclude_requirement_text", "exclude_owners", "drop", "internal"}
+
+## clew#85 item 2 (2.7): the sections an audience may drop, and the page names each one writes (a
+## name, or a prefix ending in `-`). `docs` is not droppable: prose is chosen by `wiki.docs` and by
+## `{only}` blocks, and its page names are the repository's own.
+DROPPABLE: dict[str, tuple[str, ...]] = {
+    "requirements": ("requirements", "traceability", "req-", "reqgroup-"),
+    "flows": ("flows", "flow-"),
+    "tests": ("tests", "test-"),
+    "impact": ("impact",),
+    "map": ("map",),
+    "architecture": ("architecture",),
+    "api": ("api", "api-", "listing-"),
+    "sbom": ("sbom",),
+    "nodes": ("nodes",),
+    "product": ("product",),
+}
 ## Prose read when the section names none.
 DEFAULT_DOCS = ("README.md", "docs/**/*.md", "docs/**/*.rst")
 
@@ -197,6 +215,8 @@ class FlowSpec:
     ## X-1 (owner review 2, 2026-11-22): per scenario line, the call its part of the flow starts at
     ## ("" = none), so the diagram's steps group under the scenario.
     scenario_at: tuple[str, ...] = ()
+    ## clew#85 item 2 (2.7): shown only to an audience with `internal: true`.
+    internal: bool = False
 
 
 ## @brief The W15/W16 evidence imports of the top-level `tests:`, as declared (paths relative to the repo).
@@ -249,6 +269,10 @@ class Audience:
     exclude_requirement_text: bool = False
     ## P5 (2.0.0): who owns what (CODEOWNERS / MAINTAINERS) left off the map and the file pages.
     exclude_owners: bool = False
+    ## clew#85 item 2 (2.7): whole sections this audience's site leaves out (DROPPABLE).
+    drop: tuple[str, ...] = ()
+    ## clew#85 item 2: sees internal-only prose (Sphinx's `internal` tag) and internal flows.
+    internal: bool = False
 
 
 ## @brief One external node source (W7).
@@ -661,17 +685,27 @@ def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 ## @param problems Accumulated problems; appended to.
 ## @return {name: Audience}.
 ## v2: exclude_owners (2.0.0, P5)
-## @version 2
+## v3: drop and internal (clew#85 item 2, 2.7)
+## @version 3
 ## @utility
 def _audiences(raw: Any, problems: list[str]) -> dict[str, Audience]:
     """@brief Parse audiences. @return Rules by name."""
     out = {}
     for name, rules in (raw if isinstance(raw, dict) else {}).items():
         problems += _unknown(rules or {}, _AUDIENCE, f"wiki.audiences.{name}")
+        drop = _strings(rules or {}, "drop", (), f"wiki.audiences.{name}", problems)
+        unknown = [d for d in drop if d not in DROPPABLE]
+        if unknown:
+            problems.append(
+                f"`wiki.audiences.{name}.drop` names {', '.join(unknown)}; droppable sections: "
+                f"{', '.join(DROPPABLE)}"
+            )
         out[str(name)] = Audience(
             exclude_bodies=bool((rules or {}).get("exclude_bodies")),
             exclude_requirement_text=bool((rules or {}).get("exclude_requirement_text")),
             exclude_owners=bool((rules or {}).get("exclude_owners")),
+            drop=tuple(d for d in drop if d in DROPPABLE),
+            internal=(rules or {}).get("internal") is True,
         )
     return out
 
@@ -918,7 +952,8 @@ def _strings(
 ## v7: block lanes by default (2.0.0, P5.6)
 ## v8: intent, scenario, example (W-1, W-5)
 ## v9: scenario anchors (X-1)
-## @version 9
+## v10: clew#85 item 2: internal flows and dropped sections
+## @version 10
 ## @utility
 def _flow(raw: Any, index: int, problems: list[str]) -> FlowSpec | None:
     """@brief Parse one flow. @return Spec or None."""
@@ -945,6 +980,7 @@ def _flow(raw: Any, index: int, problems: list[str]) -> FlowSpec | None:
         scenario=(scenario := _scenario(raw.get("scenario"), where, problems))[0],
         scenario_at=scenario[1],
         example=_example(raw.get("example"), where, problems),
+        internal=raw.get("internal") is True,
     )
 
 
