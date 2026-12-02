@@ -19,16 +19,19 @@ its mtime is recent. Age (mtime) drives the cull policy.
 from __future__ import annotations
 
 import string
+import functools
 import hashlib
 import json
 import logging
 import os
 import shutil
 import sqlite3
+import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
@@ -427,6 +430,29 @@ logger = logging.getLogger(__name__)
 
 ## @brief Persistent set of known targets (a small JSON file under the state root).
 ## @version 2
+## ONE WRITER AT A TIME IN A PROCESS (found on 2.6.0's main CI run, py3.10): `register`, `drop` and
+## the other mutators load the whole registry, change it, and save it. Two threads of the shared
+## daemon doing that at once lost one entry, or raced on the staging file. Re-entrant, because a
+## mutator may call another. Across processes the documented last-writer-wins stands.
+_WRITE_LOCK = threading.RLock()
+
+
+## @brief Run a registry mutator under the process-wide write lock.
+## @param fn The mutator.
+## @return The wrapped mutator.
+## @version 1
+## @utility
+def _serialised(fn: Any) -> Any:
+    """@brief Serialise a mutator. @return Wrapper."""
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        with _WRITE_LOCK:
+            return fn(*args, **kwargs)
+
+    return run
+
+
 class TargetRegistry:
     """Maps repo root → allocated db path, persisted so `list_targets` and
     `cull` survive restarts.
@@ -549,7 +575,8 @@ class TargetRegistry:
 
     ## @brief Persist the registry mapping to disk.
     ## @param data Mapping to write.
-    ## @version 2
+    ## v3: the staging name carries the thread, not only the process (2.6.0 main CI)
+    ## @version 3
     ## @req REQ-DDB-MCP-001
     def save(self, data: dict[str, dict[str, str]]) -> None:
         """Write the registry, creating the state root on demand.
@@ -567,7 +594,10 @@ class TargetRegistry:
         @version 2
         """
         self.home.mkdir(parents=True, exist_ok=True)
-        staging = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+        ## THE PID AND THE THREAD (found on 2.6.0's main CI run): two threads of one process share a
+        ## PID, so a PID-only name let one thread rename the other's staging file away and the
+        ## second rename raise FileNotFoundError. Writers are also serialised (`_serialised`).
+        staging = self.path.with_name(f"{self.path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         staging.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
         os.replace(staging, self.path)
 
@@ -576,6 +606,7 @@ class TargetRegistry:
     ## @return The Target recorded for that repo.
     ## @version 3
     ## @req REQ-DDB-MCP-001
+    @_serialised
     def register(self, repo_path: Path | str, name: str | None = None) -> Target:
         """Allocate the Target for `repo_path`, persist it, and ensure its
         db directory exists so a build can write there.
@@ -621,6 +652,7 @@ class TargetRegistry:
     ## @return None.
     ## @version 1
     ## @req REQ-DDB-MCP-001
+    @_serialised
     def note_derived(self, repo_path: str, names: tuple[str, ...]) -> None:
         """gh#38. WRITTEN AT BUILD TIME BECAUSE A LISTING MUST NOT WALK. `derive_sub_indexes`
         walks the whole tree — 24.6 s on the reporting repository — and `targets` is the
@@ -704,6 +736,7 @@ class TargetRegistry:
     ## @return True when at least one entry was registered (and has now been removed).
     ## @version 3
     ## @req REQ-DDB-MCP-001
+    @_serialised
     def drop(self, repo_path: str) -> bool:
         """DROPS EVERY SUB-INDEX OF A REPOSITORY, not just the one keyed under the bare path.
         Since the registry is keyed by slug, one repository can own several entries, and a caller
@@ -786,6 +819,7 @@ class TargetRegistry:
     ## @return True when an entry was found and removed.
     ## @version 1
     ## @req REQ-DDB-MCP-001
+    @_serialised
     def drop_one(self, target: Target) -> bool:
         """gh#35. `cull` JUDGED EACH TARGET AND THEN DROPPED THE WHOLE REPOSITORY. It called
         `drop(target.repo_path)`, whose breadth is correct for `drop` — a caller naming a repo
