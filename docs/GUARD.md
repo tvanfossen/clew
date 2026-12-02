@@ -484,6 +484,9 @@ comment block directly above it). The gate refuses an id no requirement declares
 an unknown `@req`, and the requirement's `dossier` lists each mode with the tests that name it.
 A CSV catalogue cannot nest the mapping, so it declares none.
 
+`@context REQ-1 op:claim` (2.6) says which payload of a shared bus topic a handler serves, for the
+wiki's declared flows (docs/WIKI.md). It is a known tag, so the gate accepts it.
+
 `satisfies` names requirements in this catalogue, in an `external` one, or as `<catalog>:<id>`;
 a link no catalogue holds is a violation. The index records each link, and a requirement's
 `dossier` carries both directions, `satisfies` and `satisfied_by`. `serves` is read as the same link (2.1), so a

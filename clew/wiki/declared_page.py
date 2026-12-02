@@ -173,10 +173,14 @@ def asides(flow: DeclaredFlow) -> str:
 ## @param source The Sphinx source directory.
 ## @param config The wiki config (link template).
 ## @param commit The commit.
+## @param db The index, for step resolution (D4); None resolves nothing.
 ## @return The FlowPage the flows index and quick views list.
-## @version 1
+## v2: clew#72 D4: each step's status and the functions it resolves to
+## @version 2
 ## @req REQ-DDB-WIKI-001
-def declared_flow_page(flow: DeclaredFlow, source: Path, config: Any, commit: str) -> Any:
+def declared_flow_page(
+    flow: DeclaredFlow, source: Path, config: Any, commit: str, db: Path | None = None
+) -> Any:
     """THE DERIVED FLOW'S BLOCK, not a copy of it: `flowpage._block` draws the diagram and carries
     the player, so present mode and live sync behave as on every other flow page.
 
@@ -189,9 +193,12 @@ def declared_flow_page(flow: DeclaredFlow, source: Path, config: Any, commit: st
     drawn, segments = as_flow(flow)
     name = page_name(flow)
     rows = declared_rows(flow, config.link_template, commit)
-    head = ["#", "from", "to", "message", "bus · context", "line"]
+    from .stepresolve import resolve_steps
+
+    found = resolve_steps(db, flow) if db is not None else []
+    head = ["#", "from", "to", "message", "bus · context", "code", "line"]
     table_rows = [
-        _table_row(i, r, flow.lanes_by_id[s.to].label)
+        _table_row(i, r, flow.lanes_by_id[s.to].label, found[i - 1] if found else None)
         for i, (r, s) in enumerate(zip(rows, flow.steps(), strict=True), start=1)
     ]
     marks = [f' data-step="{i}"' for i in range(len(table_rows))]
@@ -202,6 +209,7 @@ def declared_flow_page(flow: DeclaredFlow, source: Path, config: Any, commit: st
         "```{raw} html",
         intent,
         f'<p class="flow-declared">Declared in <code>{escape(flow.source)}</code>, not derived from the index.</p>',
+        _resolution_summary(found),
         _block(drawn, rows, True, "", segments, reply_marks(flow)),
         asides(flow),
         table(head, table_rows, cls="steps", numeric=("#",), row_attrs=marks),
@@ -219,21 +227,60 @@ def declared_flow_page(flow: DeclaredFlow, source: Path, config: Any, commit: st
 ## @param i Its number.
 ## @param row The player row.
 ## @param to The receiving lane's label.
+## @param found The step's resolution, or None.
 ## @return Cells.
-## @version 1
+## v2: clew#72 D4: the step's status and functions
+## @version 2
 ## @utility
-def _table_row(i: int, row: dict[str, Any], to: str) -> list[str]:
+def _table_row(i: int, row: dict[str, Any], to: str, found: Any) -> list[str]:
     """@brief Table row. @return Cells."""
     site = escape(row["site"])
     cell = f'<a href="{escape(row["link"])}">{site}</a>' if row["link"] else site
-    return [
-        str(i),
-        escape(row["caller"]),
-        escape(to),
-        escape(row["callee"]),
-        escape(row["brief"]),
-        cell,
-    ]
+    cells = [str(i), escape(row["caller"]), escape(to), escape(row["callee"]), escape(row["brief"])]
+    return [*cells, _code_cell(found), cell]
+
+
+## @brief A step's status and its functions, each linked to its symbol section.
+## @param found The step's resolution, or None.
+## @return HTML.
+## @version 1
+## @utility
+def _code_cell(found: Any) -> str:
+    """@brief Code cell. @return HTML."""
+    from .symbols import symbol_href
+
+    if found is None:
+        return ""
+    links = ", ".join(
+        f'<a href="{escape(symbol_href(n, f))}"><code>{escape(n)}</code></a>'
+        for n, f in found.functions
+    )
+    return f'<span class="step-{found.status}">{found.status}</span>' + (
+        f" {links}" if links else ""
+    )
+
+
+## @brief How many library steps resolved.
+## @param found Every step's resolution.
+## @return HTML, or "" when nothing touches the library.
+## @version 1
+## @utility
+def _resolution_summary(found: list[Any]) -> str:
+    """THE GAP IS COUNTED, NOT HIDDEN: unresolved, ambiguous and untagged library steps are named.
+
+    @brief Resolution summary.
+    @return HTML.
+    """
+    library = [f for f in found if f.status != "outside"]
+    if not library:
+        return ""
+    resolved = sum(f.status == "resolved" for f in library)
+    others = {
+        s: sum(f.status == s for f in library) for s in ("ambiguous", "unresolved", "untagged")
+    }
+    rest = ", ".join(f"{n} {s}" for s, n in others.items() if n)
+    tail = f" ({rest})" if rest else ""
+    return f'<p class="flow-resolution">{resolved} of {len(library)} library steps resolved to code{tail}.</p>'
 
 
 ## @brief A declared flow's page name, from its file.

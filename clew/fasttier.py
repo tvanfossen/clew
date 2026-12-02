@@ -136,6 +136,9 @@ TABLE_CLASSES: dict[str, str] = {
     "symbol_liveness": "reachability",
     "context_conflicts": "context_conflicts",
     "shared_key_edges": "shared_key_edges",
+    ## clew#72 D4: written by the same event stage as the pairs above, so stale with them.
+    "event_roles": "shared_key_edges",
+    "event_contexts": "shared_key_edges",
     "unresolved_inbound": "unresolved_inbound",
     "includes": "includes",
     "property_keys": "property_keys",

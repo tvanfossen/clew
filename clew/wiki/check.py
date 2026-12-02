@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .._common import logger
 from .config import WikiConfig, load_wiki_config
 
 
@@ -41,7 +42,8 @@ from .config import WikiConfig, load_wiki_config
 ## v3: theme files and the roadmap (W13/W17).
 ## v4: `before_tests` — reports a test run produces are not yet required (round 3, P6c).
 ## @param before_tests True in a hook that runs before the tests write their reports.
-## @version 4
+## v5: clew#72 D4: the unresolved-steps ratchet
+## @version 5
 ## @req REQ-DDB-WIKI-003
 def check_wiki(
     repo_root: Path, db: Path, config_path: Path | None = None, *, before_tests: bool = False
@@ -55,7 +57,47 @@ def check_wiki(
     if config.link_template and "{file}" not in config.link_template:
         problems.append("`wiki.links.template` has no `{file}` placeholder")
     problems += trace_problems(repo_root, db, config)
+    ## clew#72 D4: the declared flows' unresolved library steps, against their ceiling.
+    problems += declared_step_problems(repo_root, db, config)
     return problems + _site_problems(repo_root, config)
+
+
+## @brief The unresolved-steps ratchet (clew#72 D4): fail above the declared ceiling.
+## @param repo_root The repository.
+## @param db The index.
+## @param config The wiki config.
+## @return Problems; none without a ceiling (the count is logged).
+## @version 1
+## @req REQ-DDB-WIKI-001
+def declared_step_problems(repo_root: Path, db: Path, config: WikiConfig) -> list[str]:
+    """THE DIAGRAM-VS-CODE GAP AS A CI SIGNAL: the count may not grow past the number the repository
+    declares, and the repository lowers it as it closes gaps. A schema error in a flow file is a
+    problem here rather than a crash, so `check` reports it with everything else.
+
+    @brief Ratchet unresolved steps.
+    @return Problems.
+    """
+    from .declared import DeclaredFlowError
+    from .declared_page import declared_flows
+    from .stepresolve import UNRESOLVED, resolve_steps
+
+    try:
+        flows = declared_flows(Path(repo_root), config.flows_declared)
+    except DeclaredFlowError as exc:
+        return [str(exc)]
+    gaps = [
+        f"{flow.source}:{step.line}"
+        for flow in flows
+        for step, found in zip(flow.steps(), resolve_steps(db, flow), strict=True)
+        if found.status == UNRESOLVED
+    ]
+    logger.info("declared flows: %d unresolved library step(s)", len(gaps))
+    if config.unresolved_steps is None or len(gaps) <= config.unresolved_steps:
+        return []
+    return [
+        f"{len(gaps)} unresolved declared steps, above `wiki.check.unresolved_steps: "
+        f"{config.unresolved_steps}`: {', '.join(gaps)}"
+    ]
 
 
 ## @brief A problem for each theme file or roadmap the section names that does not exist.

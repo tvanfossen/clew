@@ -718,6 +718,8 @@ _KNOWN_TAGS: frozenset[str] = EXEMPTION_TAGS | frozenset(
         "req",
         # 2.2: names a declared failure mode (`check_fails_when_exists`)
         "fails_when",
+        # 2.6 (clew#72 D4): `@context <REQ> key:value`, the payload a bus handler serves
+        "context",
         # Recognised but no longer an exemption — see EXEMPTION_TAGS
         "internal",
         "return",

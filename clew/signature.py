@@ -278,7 +278,9 @@ from .tiers import OPTIONS_META_PREFIX
 ##   ships between the two commits, so an index built between them is never published as current.
 ## 15 (2.6, clew#92): the `ffi_bindings` layer and `call_edges.source = 'ffi'` (a Python call to a
 ##   ctypes binding, linked to the C function its symbol names). An index built at 14 lacks both.
-CLEW_BUILD_VERSION = 15
+## 16 (2.6, clew#72 D4): `event_roles` (each function's own topic and role, one-sided topics
+##   included) and `event_contexts` (`@context <REQ> key:value`), for declared-flow step resolution.
+CLEW_BUILD_VERSION = 16
 
 
 ## @brief Stamp the build version, scope, coverage and preprocessor config into build_meta.

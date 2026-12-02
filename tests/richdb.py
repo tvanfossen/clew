@@ -1177,6 +1177,12 @@ def run_real_stages(db: Path, repo_root: Path) -> None:
     extract_context_conflicts(db)
     import_shared_key_edges_inferred(db, repo_root, None)
     import_shared_key_edges_declared(db, repo_root / "data_model_keys.yaml")
+    ## clew#72 D4 (2.6), by the real stage: `event_roles` / `event_contexts` are created before the
+    ## importer's alias check, so a fixture with no event Doxyfile still carries both, empty.
+    ## Caught by test_fixture_fidelity on the first D4 gate.
+    from clew.event_edges import import_event_edges
+
+    import_event_edges(db, repo_root / "Doxyfile")
     annotate_thread_boundaries(db)
     ## gh#351 creates `data_model_keys`, and the fidelity tier caught its absence the same way
     ## it caught the three gh#362 found — a fixture missing a shipped table is a licence to

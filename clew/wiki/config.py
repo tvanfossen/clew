@@ -340,6 +340,9 @@ class WikiConfig:
     issues_fetch: bool = False
     ## S9 (2.0.0): `check.ears` — the EARS badge on requirement pages and notes from `check`.
     ears: bool = False
+    ## clew#72 D4 (2.6): `check.unresolved_steps`, the most unresolved declared library steps
+    ## `clew wiki check` allows; None reports the count and never fails.
+    unresolved_steps: int | None = None
     ## #70 (2.0.0): SBOM files to render (repo-relative globs) and the accepted-licence list.
     sbom_files: tuple[str, ...] = ("sbom.spdx.json", "bom.cdx.json")
     sbom_accepted: tuple[str, ...] = ()
@@ -418,7 +421,8 @@ class WikiConfig:
 ## v28: #73 small items (2.1): --wiki-config overlay
 ## v29: wiki.source_listing (clew#84, 2.4)
 ## v30: wiki.flows_declared (clew#72, 2.6)
-## @version 30
+## v31: wiki.check.unresolved_steps (clew#72 D4, 2.6)
+## @version 31
 ## @req REQ-DDB-WIKI-003
 def load_wiki_config(
     repo_root: Path, config_path: Path | None = None
@@ -470,6 +474,7 @@ def load_wiki_config(
         issues_enabled=raw.get("issues") is not False,
         issues_fetch=isinstance(raw.get("issues"), dict) and bool(raw["issues"].get("fetch")),
         ears=_ears(raw.get("check"), problems),
+        unresolved_steps=_unresolved_steps(raw.get("check"), problems),
         **_sbom(raw.get("sbom"), problems),
         test_pages=_one_of(raw, "test_pages", TEST_PAGES, problems),
         api=_strings(raw, "api", (), "wiki", problems),
@@ -1304,7 +1309,8 @@ def _issues(raw: Any, problems: list[str]) -> tuple[str, str] | None:
 ## @param raw The `check` value, or None.
 ## @param problems Collects a problem for a malformed section.
 ## @return Whether EARS is on.
-## @version 1
+## v2: clew#72 D4: check also takes unresolved_steps
+## @version 2
 ## @req REQ-DDB-WIKI-042
 def _ears(raw: Any, problems: list[str]) -> bool:
     """A BOOLEAN, REFUSED OTHERWISE: `ears: 'yes'` is a problem rather than a truthy string, so a
@@ -1317,12 +1323,35 @@ def _ears(raw: Any, problems: list[str]) -> bool:
         return False
     if (
         not isinstance(raw, dict)
-        or set(raw) - {"ears"}
+        or set(raw) - {"ears", "unresolved_steps"}
         or not isinstance(raw.get("ears", False), bool)
     ):
-        problems.append("`wiki.check` must be {ears: true|false}; `wiki.check.ears` is a boolean")
+        problems.append(
+            "`wiki.check` must be {ears: true|false, unresolved_steps: N}; `wiki.check.ears` is a boolean"
+        )
         return False
     return bool(raw.get("ears", False))
+
+
+## @brief Parse `check.unresolved_steps` (clew#72 D4).
+## @param raw The `check:` value.
+## @param problems Appended to.
+## @return The ceiling, or None when not declared.
+## @version 1
+## @utility
+def _unresolved_steps(raw: Any, problems: list[str]) -> int | None:
+    """A NON-NEGATIVE INTEGER, refused otherwise: `lots` is a problem, never "no limit".
+
+    @brief Parse the ratchet.
+    @return Ceiling or None.
+    """
+    value = raw.get("unresolved_steps") if isinstance(raw, dict) else None
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        problems.append("`wiki.check.unresolved_steps` must be a non-negative integer")
+        return None
+    return value
 
 
 ## @brief The doc tags the gate section declares (`guard.validate.extra_tags`), names only.

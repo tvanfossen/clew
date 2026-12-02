@@ -489,8 +489,25 @@ sequence:
   (drawn dashed).
 - **Notes and activation** appear in the exports and are listed on the page; the diagram draws
   messages and frames.
-- **Steps linked to code.** `bus` and `context` are for linking a step to the code that handles
-  it.
+- **Steps linked to code (2.6).** A step that names a `bus` topic and touches the `library` lane
+  resolves through your own tags, never by name:
+  - a step arriving at the library resolves to the functions that `@handles` the topic;
+  - a step leaving it resolves to those that `@emits` it;
+  - `context: "op:claim"` narrows them to functions whose doc carries `@context REQ-1 op:claim`.
+
+  Topics match exactly, except MQTT `+` / `#` as written. Each step reads one status, shown with
+  its functions in the step table:
+
+  | status | meaning |
+  |---|---|
+  | resolved | one function matches, or several narrowed by the context |
+  | ambiguous | several match and nothing narrows them; the candidates are listed |
+  | unresolved | the step names a topic, and nothing in the repository declares it |
+  | outside | neither lane is this repository |
+  | untagged | a library step with no `bus` |
+- **A ratchet on the gap.** `wiki: {check: {unresolved_steps: 12}}` fails `clew wiki check` when
+  more library steps than that are unresolved, naming each step's `file:line`. Lower the number
+  as you close gaps. Without it the count is logged, never enforced.
 
 **From PlantUML.** `clew wiki migrate-puml docs/seq/*.puml --out docs/flows --library lib` writes
 one `*.flow.yaml` per file.

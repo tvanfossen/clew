@@ -44,6 +44,9 @@ MEMBERDEF_REFERENCES: dict[str, tuple[str, ...]] = {
     "req_edges": ("memberdef_rowid",),
     "req_test_edges": ("test_memberdef_rowid",),
     "test_failure_modes": ("test_memberdef_rowid",),
+    ## clew#72 D4: a removed function takes its own topic roles and contexts with it.
+    "event_roles": ("memberdef_rowid",),
+    "event_contexts": ("memberdef_rowid",),
     "shared_key_edges": ("writer_rowid", "reader_rowid"),
     "symbol_liveness": ("memberdef_rowid",),
     "thread_membership": ("memberdef_rowid",),
@@ -85,6 +88,8 @@ NOT_MEMBERDEF_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("req_test_edges", "req_id"),
         ## 2.2: a requirement id and a declared failure-mode id, not rowids.
         ("failure_modes", "req_id"),
+        ## clew#72 D4: the requirement an `@context` names, a catalog id.
+        ("event_contexts", "req_id"),
         ("failure_modes", "mode_id"),
         ("test_failure_modes", "mode_id"),
         ("requirement_links", "req_id"),

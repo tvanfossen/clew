@@ -135,7 +135,8 @@ def build_wiki(
 ## v18: #72 items 8 and 12 (2.1)
 ## v19: clew#84: source listings, linked from the API entries
 ## v20: clew#72 D2: declared flow pages
-## @version 20
+## v21: clew#72 D4: declared pages resolve their steps against the index
+## @version 21
 ## @utility
 def _build_site(
     repo_root: Path,
@@ -236,7 +237,7 @@ def _build_site(
     from .declared_page import declared_flow_page, declared_flows
 
     pages += [
-        declared_flow_page(d, source, config, commit)
+        declared_flow_page(d, source, config, commit, db)
         for d in declared_flows(repo_root, config.flows_declared)
     ]
     unmatched = tuple(

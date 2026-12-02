@@ -110,3 +110,16 @@ above.
    already tagged.
 
 Owner Q/A 2026-12-01: approved as drafted. 1. the file shape above; 2. `@context <REQ> key:value`; 3. the ratchet is a number in `.clew.yaml`; 4. the guard rule covers declared bus-call names only.
+
+
+## As built (in progress)
+- D1 7b4d581a: the schema and its exports. D2 9c34abf0: pages. D3 d0e0bc73: `migrate-puml`.
+- D4, DEVIATION FROM "read from `shared_key_edges` event rows", found while building it. Those
+  rows are writer->reader PAIRS, and a cross-system step is ONE-SIDED inside the repository: the
+  library `@handles` what the cloud emits, so no pair exists and the step could never resolve.
+  `event_edges.import_event_edges` now also stores each function's own topic and role
+  (`event_roles`) from the same harvest, plus every `@context` (`event_contexts`, read from the
+  doc text as `@fails_when` is). Build version 15 -> 16, which this proposal already provided for.
+- D4: five statuses (resolved, ambiguous, unresolved, outside, untagged). `untagged` is new: a
+  library step that names no bus has nothing to resolve by, which is neither "unresolved" nor
+  "outside".

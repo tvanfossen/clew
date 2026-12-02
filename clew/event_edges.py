@@ -305,6 +305,49 @@ def _report_one_sided(topics: dict[str, dict[str, set[int]]]) -> None:
         )
 
 
+## `@context <REQ-id> key:value`: which payload of a shared topic a function handles (clew#72 D4).
+_CONTEXT = re.compile(r"[@\\]context\s+([^\s<]+)\s+([^\s:<]+):([^\s<]+)")
+_ROLE_DDL = (
+    "CREATE TABLE IF NOT EXISTS event_roles (memberdef_rowid INTEGER NOT NULL "
+    "REFERENCES memberdef(rowid), topic TEXT NOT NULL, role TEXT NOT NULL, "
+    "UNIQUE(memberdef_rowid, topic, role))"
+)
+_CONTEXT_DDL = (
+    "CREATE TABLE IF NOT EXISTS event_contexts (memberdef_rowid INTEGER NOT NULL "
+    "REFERENCES memberdef(rowid), req_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, "
+    "UNIQUE(memberdef_rowid, req_id, key, value))"
+)
+
+
+## @brief Create the role and context tables, and store every function's `@context`.
+## @param db_path The index.
+## @return None.
+## @version 1
+## @req REQ-DDB-SCHEMA-009
+def _store_contexts(db_path: Path) -> None:
+    """READ FROM THE FUNCTION'S DOC TEXT, as `@fails_when` is (2.2): the tag needs no Doxyfile
+    alias. Rebuilt whole on every build.
+
+    @brief Store contexts.
+    @return None.
+    """
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(_ROLE_DDL)
+        conn.execute(_CONTEXT_DDL)
+        conn.execute("DELETE FROM event_roles")
+        conn.execute("DELETE FROM event_contexts")
+        rows = conn.execute(
+            "SELECT rowid, COALESCE(detaileddescription, '') FROM memberdef WHERE kind = 'function'"
+        ).fetchall()
+        found = [(rowid, *m) for rowid, text in rows for m in _CONTEXT.findall(text)]
+        conn.executemany("INSERT OR IGNORE INTO event_contexts VALUES (?, ?, ?, ?)", found)
+        conn.commit()
+    finally:
+        conn.close()
+    logger.info("event contexts: %d @context tag(s)", len(found))
+
+
 ## @brief Import author-declared @emits/@handles event edges into shared_key_edges.
 ## @param db_path Database being built.
 ## @param doxyfile Target repo's Doxyfile, read for its ALIASES declaration.
@@ -312,7 +355,8 @@ def _report_one_sided(topics: dict[str, dict[str, set[int]]]) -> None:
 ##        DEFAULT_EVENT_TAGS; None keeps the defaults. Supplied by `cli._build_stages`
 ##        from `declaration.declared_event_tags` — there is no CLI flag.
 ## @return None.
-## @version 2
+## v3: clew#72 D4: each function's own topic and role, and its @context, for one-sided cross-system steps
+## @version 3
 ## @req REQ-DDB-SCHEMA-009
 def import_event_edges(
     db_path: Path,
@@ -331,6 +375,10 @@ def import_event_edges(
     @brief Import declared event edges.
     @version 2
     """
+    ## clew#72 D4: each function's OWN topic and role, and its `@context`, BEFORE any early return,
+    ## so both tables exist at zero rows. A cross-system step is one-sided inside the repository
+    ## (the library handles what the cloud emits), so the pairs below cannot resolve it.
+    _store_contexts(db_path)
     keys = _declared_event_keys(Path(doxyfile), event_tags)
     if not keys:
         logger.info("event edges: no event xrefitem alias declared — skipping (correct negative)")
@@ -338,6 +386,10 @@ def import_event_edges(
     conn = sqlite3.connect(db_path)
     try:
         topics = _topic_roles(_harvest_tagged(conn, keys))
+        conn.executemany(
+            "INSERT OR IGNORE INTO event_roles VALUES (?, ?, ?)",
+            [(r, t, role) for t, by in topics.items() for role, rows in by.items() for r in rows],
+        )
         edges = _edges_for(topics)
         conn.executemany(
             "INSERT OR IGNORE INTO shared_key_edges "
