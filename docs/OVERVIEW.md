@@ -87,6 +87,20 @@ request text. Read it with `index(action='metrics')` (the last 24 h) or `clew ho
 <hours>`. A window with nothing in it says so instead of reporting zeros, and a stdio server keeps
 no metrics.
 
+The catalog can be mirrored to an issue tracker (2.7, #68), one item per requirement. The catalog
+stays the source of truth.
+
+```sh
+clew requirements export --to github --repo owner/name            # prints the plan
+clew requirements export --to github --repo owner/name --apply    # writes it
+```
+
+- Each item carries a hidden `<!-- clew:req=ID -->` marker and says that edits made in the
+  tracker are overwritten on the next export.
+- An item whose requirement left the catalog is closed with a note, never deleted.
+- An issue without the marker is never touched.
+- GitHub authenticates through your own `gh auth`, and clew stores no credential.
+
 A shared host keeps its own clones (2.5, #71 part D). It runs no webhook listener: CI or a cron
 calls `fetch`.
 - `clew host add <remote> [--name NAME]` clones a remote under `<state>/host/<name>` and registers

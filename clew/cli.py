@@ -265,6 +265,9 @@ REFRESH_COMMAND = "refresh"
 WIKI_COMMAND = "wiki"
 ## `cull` sweeps aged and version-stale databases (2.0.0: the retired `index(action='cull')`).
 CULL_COMMAND = "cull"
+## `requirements` exports the catalog to an issue tracker (2.7, clew#68 item 4);
+## `requirements_command.REQUIREMENTS_COMMAND`.
+REQUIREMENTS_COMMAND = "requirements"
 ## `host` holds the shared host's operator verbs (2.5, clew#71 / clew#89); `host_command.HOST_COMMAND`.
 HOST_COMMAND = "host"
 
@@ -450,7 +453,8 @@ def _resolve_output(args: argparse.Namespace) -> None:
 ## v20 (2.0.0): the epilog lists `query`, `refresh`, `wiki` and `cull` too.
 ## v21: hard cut of doxygen-guard priors (2.0.0, PG4)
 ## v22: clew#89: help lists clew host
-## @version 22
+## v23: clew#68: help lists clew requirements
+## @version 23
 ## @req REQ-DDB-CLI-001
 ## @return Configured ArgumentParser with all build-script CLI arguments registered.
 def _build_argparser() -> argparse.ArgumentParser:
@@ -500,6 +504,7 @@ def _build_argparser() -> argparse.ArgumentParser:
             f"  {WIKI_COMMAND:<10}build or check the wiki\n"
             f"  {CULL_COMMAND:<10}delete aged and version-stale index databases\n"
             f"  {HOST_COMMAND:<10}shared-host commands: `clew host metrics`\n"
+            f"  {REQUIREMENTS_COMMAND:<10}export the catalog to an issue tracker\n"
             f"\nRun `clew <command> --help` for a command's own options.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -4002,7 +4007,8 @@ def _stamp_refresh_metrics(
 ## v20 (1.4.0): dispatches `clew wiki`.
 ## v21 (2.0.0): dispatches `clew cull` (the retired `index(action='cull')`).
 ## v22: clew#89: dispatches clew host
-## @version 22
+## v23: clew#68: dispatches clew requirements
+## @version 23
 ## @req REQ-DDB-CLI-001
 def main() -> None:
     """Entry point — parse args, run doxygen, optionally enrich.
@@ -4073,6 +4079,10 @@ def main() -> None:
         from .cull_command import cull_main
 
         sys.exit(cull_main(sys.argv[2:]))
+    if sys.argv[1:2] == [REQUIREMENTS_COMMAND]:
+        from .requirements_command import requirements_main
+
+        sys.exit(requirements_main(sys.argv[2:]))
     if sys.argv[1:2] == [HOST_COMMAND]:
         from .host_command import host_main
 
