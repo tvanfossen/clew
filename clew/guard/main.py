@@ -137,7 +137,8 @@ def _add_impact_parser(subparsers: argparse._SubParsersAction) -> None:
 
 
 ## @brief Add the coverage subcommand to the parser.
-#  @version 1.0
+#  v1.1: --variant (clew#85 item 1)
+#  @version 1.1
 #  @utility
 def _add_coverage_parser(subparsers: argparse._SubParsersAction) -> None:
     p = subparsers.add_parser("coverage", help="Report requirement coverage gaps")
@@ -145,6 +146,8 @@ def _add_coverage_parser(subparsers: argparse._SubParsersAction) -> None:
     p.add_argument(
         "--format", dest="output_format", default="text", choices=["text", "json", "markdown"]
     )
+    ## clew#85 item 1 (2.7): count one build variant's requirements.
+    p.add_argument("--variant", help="count only this variant's requirements (catalog `variant:`)")
 
 
 ## @brief Add the config subcommand exposing the machine-readable consumer contract.
@@ -639,12 +642,15 @@ def _setup_logging(verbose: bool) -> None:
 
 
 ## @brief Run the coverage subcommand.
-#  @version 1.1
+#  v1.2: passes --variant (clew#85 item 1)
+#  @version 1.2
 #  @utility
 def _run_coverage_command(args: argparse.Namespace, config: dict[str, Any]) -> int:
     from .coverage import run_coverage
 
-    return run_coverage(args.source_dirs, config, args.output_format)
+    return run_coverage(
+        args.source_dirs, config, args.output_format, getattr(args, "variant", None)
+    )
 
 
 ## @brief Emit the consumer contract as JSON.

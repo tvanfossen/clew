@@ -27,18 +27,25 @@ logger = logging.getLogger(__name__)
 #  not counted as uncovered (round 3, P6c).
 #  v2.2: the requirement ratio and floor (2.0.0, PG3)
 #  v2.3: `covered_via` when `coverage.through_dependencies` is set (2.1, #73 item 2)
-#  @version 2.3
+#  v2.4: one build variant (clew#85 item 1)
+#  @version 2.4
 #  @req REQ-DDB-GUARD-022
 #  @return Dict with covered, uncovered, exempt, orphan_refs, unmapped_functions
 def analyze_coverage(
     source_dirs: list[str],
     config: dict[str, Any],
+    variant: str | None = None,
 ) -> dict[str, Any]:
     full_reqs = load_requirements_full(config)
     all_tagged = collect_tagged_functions(source_dirs, config)
+    ## clew#85 item 1: one variant's requirements; another variant's tags are neither counted nor
+    ## orphans (a pro function tagged with a pro requirement is not a lite gap).
+    other_variants: set[str] = set()
+    if variant is not None:
+        full_reqs, other_variants = _for_variant(full_reqs, variant)
 
     all_req_ids = set(full_reqs.keys())
-    tagged_reqs = _collect_req_ids(all_tagged)
+    tagged_reqs = _collect_req_ids(all_tagged) - other_variants
     unmapped = _collect_unmapped_functions(all_tagged)
     exempt = _exempt(full_reqs, all_req_ids - tagged_reqs, config)
     uncovered = all_req_ids - tagged_reqs - {e["req_id"] for e in exempt}
@@ -58,6 +65,29 @@ def analyze_coverage(
         report["covered_via"] = via
         report["uncovered"] = sorted(uncovered - {v["req_id"] for v in via})
     return report
+
+
+## @brief A catalog restricted to one variant, and the ids that belong to other variants only.
+#  @details clew#85 item 1 (2.7). An entry with no `variant` belongs to every variant. A variant the
+#  catalog never names is refused, listing the ones it does.
+#  @version 1.0
+#  @req REQ-DDB-GUARD-022
+#  @return (the variant's entries, the other variants' ids)
+def _for_variant(
+    full_reqs: dict[str, dict[str, Any]], variant: str
+) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    import json
+
+    from ..requirements import variants_of
+
+    named = {rid: variants_of(entry) for rid, entry in full_reqs.items()}
+    known = sorted({v for raw in named.values() if raw for v in json.loads(raw)})
+    if variant not in known:
+        raise ValueError(
+            f"Unknown variant {variant!r}; the catalog names: {', '.join(known) or 'none'}."
+        )
+    keep = {rid for rid, raw in named.items() if raw is None or variant in json.loads(raw)}
+    return {rid: e for rid, e in full_reqs.items() if rid in keep}, set(full_reqs) - keep
 
 
 ## @brief The uncovered requirements a pinned dependency realises: implemented or exempt at its pin.
@@ -324,15 +354,17 @@ def format_coverage_markdown(report: dict[str, Any]) -> str:
 
 ## @brief Run coverage analysis and return exit code.
 #  v1.5: the requirement ratio and floor (2.0.0, PG3)
-#  @version 1.5
+#  v1.6: variant (clew#85 item 1)
+#  @version 1.6
 #  @req REQ-DDB-GUARD-022
 #  @return Exit code: 0 if no gaps, 1 if gaps exist
 def run_coverage(
     source_dirs: list[str],
     config: dict[str, Any],
     output_format: str = "text",
+    variant: str | None = None,
 ) -> int:
-    report = analyze_coverage(source_dirs, config)
+    report = analyze_coverage(source_dirs, config, variant)
 
     formatters = {
         "json": format_coverage_json,

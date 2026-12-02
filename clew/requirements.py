@@ -192,7 +192,8 @@ def _is_flat_req_list(data: object, id_col: str) -> bool:
 
 ## @brief Create (or reset) the `requirements` table.
 ## v2 (2.0.0, S4): the 29148 columns and `extra`.
-## @version 2
+## v3: clew#85 item 1: build variants: the variants column
+## @version 3
 ## @utility
 def _create_requirements_table(conn: sqlite3.Connection) -> None:
     """Create the requirements table schema, dropping any prior rows.
@@ -217,7 +218,8 @@ def _create_requirements_table(conn: sqlite3.Connection) -> None:
             rationale TEXT,
             verification TEXT,
             parent    TEXT,
-            extra     TEXT
+            extra     TEXT,
+            variants  TEXT
         )
         """,
     )
@@ -328,7 +330,8 @@ def _first(entry: dict, *keys: str) -> object | None:
 ## @param name_col Declared/convention title/name column key.
 ## @return 1 if a row was inserted, 0 if the entry had no id.
 ## v4 (2.0.0, S4): the 29148 columns, and every unmapped key kept in `extra` and logged.
-## @version 4
+## v5: clew#85 item 1: build variants: variant / variants read into their own column
+## @version 5
 ## @req REQ-DDB-CONFIG-003
 def _insert_req_entry(
     conn: sqlite3.Connection,
@@ -350,6 +353,8 @@ def _insert_req_entry(
     if not rid:
         return 0
     columns = {col: _first(entry, *keys) for col, keys in _COLUMN_KEYS.items()}
+    ## clew#85 item 1: the build variants this requirement belongs to; NULL means every variant.
+    columns["variants"] = variants_of(entry)
     columns["title"] = _first(entry, name_col, *_COLUMN_KEYS["title"])
     read = {
         id_col,
@@ -370,7 +375,7 @@ def _insert_req_entry(
         f"VALUES (?, {', '.join('?' * len(columns))}, ?)",
         (
             rid,
-            *(_scalar(v) for v in columns.values()),
+            *(v if k == "variants" else _scalar(v) for k, v in columns.items()),
             json.dumps(extra, default=str) if extra else None,
         ),
     )
@@ -407,11 +412,38 @@ def catalog_value(entry: dict, column: str) -> object:
     return next((entry[k] for k in _COLUMN_KEYS[column] if entry.get(k)), "")
 
 
+## @brief The build variants a catalog entry names, as the `variants` column stores them.
+## @param entry One catalog entry.
+## @return A sorted JSON list, or None when the entry names none (it belongs to every variant).
+## @version 1
+## @req REQ-DDB-WIKI-022
+def variants_of(entry: dict) -> str | None:
+    """ONE STRING IS ONE VARIANT; a list is several. `variant` and `variants` are one key.
+
+    @brief Read variants.
+    @return JSON or None.
+    """
+    raw = entry.get("variant", entry.get("variants"))
+    if raw is None or raw == "" or raw == []:
+        return None
+    names = [raw] if isinstance(raw, str) else list(raw) if isinstance(raw, list) else [str(raw)]
+    return json.dumps(sorted({str(n) for n in names}))
+
+
 ## Keys a different reader consumes: `satisfies` (requirement_links), `version` (the gate's
 ## version field). Not "unread", so not disclosed as such.
 ## `serves` (2.1, #72): the same upward link as `satisfies`, read by `link_ids`.
 ## `failure_modes` (2.2): read into its own table by `_insert_failure_modes`.
-_READ_ELSEWHERE = ("satisfies", "serves", "version", "x-version", "failure_modes")
+## `variant` / `variants` (2.7, #85): the `variants` column, through `variants_of`.
+_READ_ELSEWHERE = (
+    "satisfies",
+    "serves",
+    "version",
+    "x-version",
+    "failure_modes",
+    "variant",
+    "variants",
+)
 
 
 ## @brief A catalog value as a column holds it: text as written, a list or mapping as JSON.

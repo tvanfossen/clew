@@ -318,6 +318,19 @@ class WikiConfig:
     docs_declared: bool = False
     flows: tuple[FlowSpec, ...] = ()
     junit: tuple[str, ...] = ()
+    ## clew#85 item 1 (2.7): `tests.junit` as a mapping names evidence per variant; `*` is every variant.
+    variant_junit: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    ## @brief The JUnit files a variant's site reads: every variant's, then its own.
+    ## @param variant The variant, or None.
+    ## @return Paths.
+    ## @version 1
+    ## @utility
+    def junit_for(self, variant: str | None) -> tuple[str, ...]:
+        """@brief Variant JUnit. @return Paths."""
+        own = dict(self.variant_junit).get(variant or "", ()) if variant else ()
+        return (*self.junit, *own)
+
     coverage: str | None = None
     target_only: tuple[str, ...] = ()
     link_template: str = ""
@@ -422,7 +435,8 @@ class WikiConfig:
 ## v29: wiki.source_listing (clew#84, 2.4)
 ## v30: wiki.flows_declared (clew#72, 2.6)
 ## v31: wiki.check.unresolved_steps (clew#72 D4, 2.6)
-## @version 31
+## v32: clew#85 item 1: build variants: tests.junit per variant
+## @version 32
 ## @req REQ-DDB-WIKI-003
 def load_wiki_config(
     repo_root: Path, config_path: Path | None = None
@@ -455,7 +469,7 @@ def load_wiki_config(
         docs=_strings(raw, "docs", DEFAULT_DOCS, "wiki", problems),
         docs_declared="docs" in raw,
         flows=tuple(f for f in flows if f is not None),
-        junit=_strings(tests, "junit", (), "tests", problems),
+        **_junit(tests, problems),
         coverage=str(tests["coverage"]) if tests.get("coverage") else None,
         target_only=_strings(tests, "target_only", (), "tests", problems),
         link_template=str(links.get("template") or ""),
@@ -1331,6 +1345,28 @@ def _ears(raw: Any, problems: list[str]) -> bool:
         )
         return False
     return bool(raw.get("ears", False))
+
+
+## @brief Parse `tests.junit`: a list for every variant, or a mapping of variant to list (clew#85).
+## @param tests The `tests:` section.
+## @param problems Appended to.
+## @return {"junit": every variant's, "variant_junit": per variant}.
+## @version 1
+## @utility
+def _junit(tests: dict[str, Any], problems: list[str]) -> dict[str, Any]:
+    """`*` IS EVERY VARIANT in the mapping form; a plain list keeps its meaning.
+
+    @brief Parse JUnit inputs.
+    @return Fields.
+    """
+    raw = tests.get("junit")
+    if not isinstance(raw, dict):
+        return {"junit": _strings(tests, "junit", (), "tests", problems), "variant_junit": ()}
+    per: dict[str, tuple[str, ...]] = {}
+    for key, value in raw.items():
+        per[str(key)] = _strings({"v": value}, "v", (), f"tests.junit.{key}", problems)
+    common = per.pop("*", ())
+    return {"junit": common, "variant_junit": tuple(sorted(per.items()))}
 
 
 ## @brief Parse `check.unresolved_steps` (clew#72 D4).

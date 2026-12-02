@@ -484,6 +484,8 @@ comment block directly above it). The gate refuses an id no requirement declares
 an unknown `@req`, and the requirement's `dossier` lists each mode with the tests that name it.
 A CSV catalogue cannot nest the mapping, so it declares none.
 
+`clew guard coverage --variant pro` (2.7) counts one build variant's requirements: entries naming `variant: pro`, or none. Tags of another variant's requirements are neither covered nor orphans.
+
 `@context REQ-1 op:claim` (2.6) says which payload of a shared bus topic a handler serves, for the
 wiki's declared flows (docs/WIKI.md). It is a known tag, so the gate accepts it.
 

@@ -82,7 +82,8 @@ _CELL = str.maketrans({"|": "\\|", "\n": " "})
 ## a traced test keeps a flow of its own.
 ## v24 (2.0.0): the body moved to `_build_site`; this scopes the report limit around it (R5-CFG C9).
 ## v25: #72 items 8 and 12 (2.1)
-## @version 25
+## v26: clew#85 item 1: build variants: --variant builds from the variant's index into <out>/<variant>/
+## @version 26
 ## @req REQ-DDB-WIKI-003
 def build_wiki(
     repo_root: Path,
@@ -92,9 +93,13 @@ def build_wiki(
     version: str | None = None,
     config_path: Path | None = None,
     summary: Path | None = None,
+    variant: str | None = None,
 ) -> Path:
     """THE REPORT SIZE LIMIT (`tests.max_report_mb`) IS THIS BUILD'S: every report reader below
     consults it, so it is set around the whole build rather than threaded through each parser.
+
+    A VARIANT (clew#85 item 1) builds into `<out>/<variant>/` from a copy of the index holding only
+    that variant's requirements (`variants.variant_index`), so every page agrees by construction.
 
     @brief Write and render the site, within this build's report limit.
     @return The HTML directory.
@@ -103,8 +108,14 @@ def build_wiki(
     from .evidence import report_limit
 
     config, problems = load_wiki_config(Path(repo_root), config_path)
+    if variant is not None:
+        from .variants import variant_index
+
+        out_dir = Path(out_dir) / variant
+        out_dir.mkdir(parents=True, exist_ok=True)
+        db = variant_index(Path(db), variant, out_dir / ".variant-index.db")
     with report_limit(config.max_report_mb if not problems else DEFAULT_MAX_REPORT_MB):
-        return _build_site(repo_root, db, out_dir, audience, version, config_path, summary)
+        return _build_site(repo_root, db, out_dir, audience, version, config_path, summary, variant)
 
 
 ## @brief Write and render the site.
@@ -136,7 +147,8 @@ def build_wiki(
 ## v19: clew#84: source listings, linked from the API entries
 ## v20: clew#72 D2: declared flow pages
 ## v21: clew#72 D4: declared pages resolve their steps against the index
-## @version 21
+## v22: clew#85 item 1: build variants: a variant's JUnit
+## @version 22
 ## @utility
 def _build_site(
     repo_root: Path,
@@ -146,6 +158,7 @@ def _build_site(
     version: str | None = None,
     config_path: Path | None = None,
     summary: Path | None = None,
+    variant: str | None = None,
 ) -> Path:
     """REFUSES rather than degrades: an invalid section, an unknown audience or a missing extra is
     an error naming itself, never a partial site that looks complete.
@@ -175,6 +188,9 @@ def _build_site(
     config, problems = load_wiki_config(repo_root, config_path)
     if problems:
         raise ValueError("wiki configuration problems: " + "; ".join(problems))
+    ## clew#85 item 1: a variant's site reads every variant's JUnit plus its own.
+    if variant is not None:
+        config = dataclasses.replace(config, junit=config.junit_for(variant))
     rules = _audience(config, audience)
     site_dir = out_dir / valid_key(version) if version else out_dir
     source = site_dir / "_source"

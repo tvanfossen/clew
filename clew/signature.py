@@ -280,7 +280,8 @@ from .tiers import OPTIONS_META_PREFIX
 ##   ctypes binding, linked to the C function its symbol names). An index built at 14 lacks both.
 ## 16 (2.6, clew#72 D4): `event_roles` (each function's own topic and role, one-sided topics
 ##   included) and `event_contexts` (`@context <REQ> key:value`), for declared-flow step resolution.
-CLEW_BUILD_VERSION = 16
+## 17 (2.7, clew#85 item 1): `requirements.variants`, the build variants a catalog entry names.
+CLEW_BUILD_VERSION = 17
 
 
 ## @brief Stamp the build version, scope, coverage and preprocessor config into build_meta.

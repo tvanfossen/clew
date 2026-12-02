@@ -53,7 +53,8 @@ WIKI_COMMAND = "wiki"
 ## v12: #72 items 8 and 12 (2.1): --summary
 ## v13: propose-modes (2.2, flowchart F4)
 ## v14: migrate-puml (2.6, clew#72 D3)
-## @version 14
+## v15: clew#85 item 1: build variants: --variant
+## @version 15
 ## @utility
 def _parser() -> argparse.ArgumentParser:
     """@brief Build the parser. @return Parser."""
@@ -101,6 +102,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     build.add_argument("--flavor", default="github", help="markdown for: github, ado")
     build.add_argument("--audience", help="an audience from wiki.audiences")
+    build.add_argument(
+        "--variant", help="one build variant: its requirements, under <out>/<variant>/"
+    )
     build.add_argument("--version", help="a version key: the site goes to <out>/<key>/")
     build.add_argument("--config", help="a file whose wiki: section applies")
     build.add_argument("--wiki-config", help="a wiki: section layered over the repository's own")
@@ -266,17 +270,26 @@ def _propose_modes(args: argparse.Namespace, db: Path, repo: Path) -> int:
 ## @param config A config file, or None.
 ## @return Exit status: 0 written, 2 refused.
 ## v2: #72 items 8 and 12 (2.1): --summary
-## @version 2
+## v3: clew#85 item 1: build variants: --variant
+## @version 3
 ## @req REQ-DDB-WIKI-038
 def _markdown(args: argparse.Namespace, db: Path, repo: Path, config: Path | None) -> int:
     """@brief Markdown build. @return Exit status."""
     from .markdown import build_markdown
 
     try:
+        target = Path(args.out)
+        ## clew#85 item 1: a variant's Markdown, like its HTML, from the variant's own index.
+        if args.variant:
+            from .variants import variant_index
+
+            target = target / args.variant
+            target.mkdir(parents=True, exist_ok=True)
+            db = variant_index(db, args.variant, target / ".variant-index.db")
         out = build_markdown(
             repo,
             db,
-            Path(args.out),
+            target,
             args.flavor,
             audience=args.audience,
             config_path=config,
@@ -457,7 +470,8 @@ def _ears_notes(repo: Path, db: Path, config_path: Path | None) -> list[str]:
 ## v4: `check --before-tests`.
 ## v5 (2.0.0, S9): `check` prints EARS notes on stderr when `wiki.check.ears` is on.
 ## v6: #72 items 8 and 12 (2.1): --summary
-## @version 6
+## v7: clew#85 item 1: build variants: --variant
+## @version 7
 ## @utility
 def _site(args: argparse.Namespace, db: Path, repo: Path) -> int:
     """`check` PRINTS EVERY PROBLEM, one per line on stdout, and exits 1 when there is any — the
@@ -491,6 +505,7 @@ def _site(args: argparse.Namespace, db: Path, repo: Path) -> int:
             version=args.version,
             config_path=config,
             summary=Path(args.summary) if args.summary else None,
+            variant=args.variant,
         )
     except ValueError as exc:
         sys.stderr.write(f"clew wiki: refused — {exc}\n")

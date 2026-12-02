@@ -523,3 +523,18 @@ one `*.flow.yaml` per file.
 - `--library` names the participant that is this repository.
 - Any other line fails that file, naming its line, and nothing is written for it. The other files
   are still converted, and the exit status is 1.
+
+## Build variants (2.7)
+
+One catalog can serve several product variants. A requirement that names `variant: pro` (or a
+list, `variant: [pro, lite]`) belongs only to those; one that names none belongs to every variant.
+
+- `clew wiki build --variant pro --out site` writes `site/pro/`. That site holds only pro's
+  requirements, built from a copy of the index with the others removed, so no page can show one.
+  `--format markdown` honours `--variant` the same way. An unknown variant is refused, listing the
+  ones the catalog names.
+- Each variant can read its own test runs:
+  `tests: {junit: {"*": [build/junit.xml], pro: [build/pro/junit.xml]}}`. `*` is every variant; a
+  plain list still means every variant.
+- `clew guard coverage --variant pro` counts pro's requirements only. A function tagged with
+  another variant's requirement is neither covered nor an orphan reference.
