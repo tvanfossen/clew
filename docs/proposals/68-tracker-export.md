@@ -1,6 +1,6 @@
 # #68 item 4: export requirements to an issue tracker, as a sync target
 
-status: approved (owner Q/A 2026-12-01)
+status: landed (2.7)
 milestone: v2.7.0
 
 ## Problem
@@ -53,3 +53,21 @@ GitHub repository, only on the owner's go.
 4. Defaults: `--dry-run` unless `--apply` (recommended).
 
 Owner Q/A 2026-12-01: approved as drafted. GitHub then ADO, one commit each; edits in the tracker are overwritten and say so; a removed requirement's item is closed with a note; dry run unless `--apply`.
+
+## As built
+- GitHub (0bde2f7a):
+  - `clew requirements export --to github --repo OWNER/NAME [--label] [--apply]`;
+  - items carry the `<!-- clew:req=ID -->` marker and are scoped by a label;
+  - authentication is `gh auth`;
+  - measured read-only against this repository: create 152, update 0, close 0, nothing written.
+- ADO (this commit):
+  - `--to ado --org URL --project P`, through `az boards` (`az login` / `AZURE_DEVOPS_EXT_PAT`);
+  - a `clew:<id>` TAG identifies the item instead of the comment marker, since ADO may sanitise
+    the HTML description;
+  - the work-item type and the open and closed states are arguments, because they belong to the
+    process template;
+  - a label that would break the WIQL query is refused.
+  - NOT VERIFIED AGAINST A LIVE ADO ORGANISATION: none is available here. The tests check the
+    exact `az` argvs and the parsing of its JSON through a fake runner.
+- One sync for both: the base `Tracker` plans and applies, and the adapters only list, create,
+  update and close.

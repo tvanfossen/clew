@@ -151,3 +151,98 @@ def test_the_cli_is_a_dry_run_unless_told_to_apply(rich_db: Path, monkeypatch, c
         == 0
     )
     assert fake.calls and all(kind == "create" for kind, _r in fake.calls)
+
+
+# ─── ADO (no live organisation here: a fake `az` runner records each argv) ──────────────────────
+
+
+class FakeAz:
+    """@brief Records `az` argvs and answers the WIQL query from a fixed list."""
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows, self.calls = rows, []
+
+    def __call__(self, argv: list[str]) -> str:
+        import json
+
+        self.calls.append(argv)
+        return json.dumps(self.rows) if argv[2] == "query" else "{}"
+
+
+def test_ado_lists_only_items_tagged_with_a_requirement() -> None:
+    """@brief The `clew:<id>` tag names the requirement (ADO may sanitise an HTML comment); an item
+    in the label without one is ignored; the closed state reads as closed.
+    """
+    from clew.tracker import AdoTracker
+
+    az = FakeAz(
+        [
+            {
+                "id": 11,
+                "fields": {
+                    "System.Title": "REQ-A t",
+                    "System.Tags": "requirement; clew:REQ-A",
+                    "System.State": "Active",
+                    "System.Description": "b",
+                },
+            },
+            {
+                "id": 12,
+                "fields": {
+                    "System.Title": "x",
+                    "System.Tags": "requirement",
+                    "System.State": "New",
+                },
+            },
+            {
+                "id": 13,
+                "fields": {
+                    "System.Title": "REQ-B t",
+                    "System.Tags": "clew:REQ-B; requirement",
+                    "System.State": "Closed",
+                },
+            },
+        ]
+    )
+    items = AdoTracker("https://dev.azure.com/o", "p", runner=az).list_items()
+    assert [(e.number, e.req_id, e.open) for e in items] == [
+        ("11", "REQ-A", True),
+        ("13", "REQ-B", False),
+    ]
+    wiql = az.calls[0][az.calls[0].index("--wiql") + 1]
+    assert "System.Tags" in wiql and "'requirement'" in wiql and "System.Title" in wiql
+
+
+def test_ado_writes_create_update_and_close_with_the_process_names() -> None:
+    """@brief create tags the item; update sets the open state; close sets the closed state with a
+    discussion note. The org and project ride on every call; the type and states are arguments.
+    """
+    from clew.tracker import AdoTracker, Existing, Item
+
+    az = FakeAz([])
+    t = AdoTracker(
+        "https://dev.azure.com/o",
+        "p",
+        item_type="Requirement",
+        open_state="Doing",
+        closed_state="Done",
+        runner=az,
+    )
+    t.create(Item("REQ-A", "REQ-A t", "body"))
+    t.update(Existing("11", "REQ-A", "old", "old"), Item("REQ-A", "REQ-A t", "body"))
+    t.close(Existing("11", "REQ-A", "t", "b"), "gone")
+    create, update, close = az.calls
+    assert create[:4] == ["az", "boards", "work-item", "create"] and "Requirement" in create
+    assert "System.Tags=requirement; clew:REQ-A" in create and "--org" in create
+    assert "Doing" in update and "--id" in update and "11" in update
+    assert "Done" in close and "--discussion" in close and "gone" in close
+
+
+def test_ado_refuses_a_label_that_would_break_the_query() -> None:
+    """@brief The label is quoted into WIQL: a quote in it is refused."""
+    import pytest
+
+    from clew.tracker import AdoTracker
+
+    with pytest.raises(ValueError, match="label"):
+        AdoTracker("https://dev.azure.com/o", "p", label="a' OR 1=1 --")

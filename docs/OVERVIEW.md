@@ -100,6 +100,12 @@ clew requirements export --to github --repo owner/name --apply    # writes it
 - An item whose requirement left the catalog is closed with a note, never deleted.
 - An issue without the marker is never touched.
 - GitHub authenticates through your own `gh auth`, and clew stores no credential.
+- Azure DevOps: `--to ado --org URL --project P`, through the `az boards` CLI and its own
+  `az login` / `AZURE_DEVOPS_EXT_PAT`.
+  - Items are found by a `clew:<id>` tag, since ADO may sanitise an HTML comment.
+  - The work-item type and the open and closed states follow the process template; the
+    defaults are Agile's `User Story`, `Active` and `Closed`, and `--ado-type`, `--ado-open` and
+    `--ado-closed` change them.
 
 A shared host keeps its own clones (2.5, #71 part D). It runs no webhook listener: CI or a cron
 calls `fetch`.

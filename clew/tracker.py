@@ -391,3 +391,161 @@ class GitHubTracker(Tracker):
             f"body={note}",
         )
         self._gh("-X", "PATCH", f"repos/{self.repo}/issues/{existing.number}", "-f", "state=closed")
+
+
+## @brief Azure DevOps work items, through the `az boards` CLI and its own authentication.
+## @version 1
+class AdoTracker(Tracker):
+    """THE `az` CLI, NOT A TOKEN IN CLEW: authentication is the operator's `az login` or
+    `AZURE_DEVOPS_EXT_PAT`, the variable `az devops` itself reads. TAGS, NOT A COMMENT, carry the
+    requirement: a work item's description is HTML that ADO may sanitise, so the marker that works
+    on GitHub is not relied on here. Each item carries the label tag and `clew:<id>`.
+
+    The work-item type and the open and closed state names are the process template's (Agile:
+    `User Story`, `Active`, `Closed`), so they are arguments.
+
+    @brief Azure DevOps work items.
+    """
+
+    ## @brief An organisation, a project, and the process's names.
+    ## @param org The organisation URL.
+    ## @param project The project.
+    ## @param label The tag every item carries.
+    ## @param item_type The work-item type.
+    ## @param open_state The state an updated item is set to.
+    ## @param closed_state The state a removed requirement's item is set to.
+    ## @param runner Runs one `az` argv and returns its stdout (injected for tests).
+    ## @version 1
+    ## @utility
+    def __init__(
+        self,
+        org: str,
+        project: str,
+        label: str = "requirement",
+        item_type: str = "User Story",
+        open_state: str = "Active",
+        closed_state: str = "Closed",
+        runner: object = None,
+    ) -> None:
+        ## THE LABEL IS QUOTED INTO WIQL, so it is plain words only: a quote would end the string.
+        if not re.fullmatch(r"[A-Za-z0-9 ._-]+", label):
+            raise ValueError(f"ADO label {label!r}: letters, digits, space, '.', '_', '-' only")
+        self.org, self.project, self.label = org, project, label
+        self.item_type, self.open_state, self.closed_state = item_type, open_state, closed_state
+        self._run = runner or _az
+
+    ## @brief One `az boards` call with the organisation and project.
+    ## @param args Its arguments.
+    ## @return Parsed JSON, or None.
+    ## @version 1
+    ## @utility
+    def _az(self, *args: str, project: bool = True) -> object:
+        """@brief az boards. @return JSON."""
+        scope = ["--org", self.org] + (["--project", self.project] if project else [])
+        out = self._run(["az", "boards", *args, *scope, "--output", "json"])
+        return json.loads(out) if out and out.strip() else None
+
+    ## @brief Every tagged work item, with the requirement its `clew:` tag names.
+    ## @return Items.
+    ## @version 1
+    ## @utility
+    def list_items(self) -> list[Existing]:
+        """@brief List work items. @return Items."""
+        wiql = (
+            "SELECT [System.Id], [System.Title], [System.Tags], [System.State], [System.Description] "
+            "FROM workitems WHERE [System.TeamProject] = @project "
+            f"AND [System.Tags] CONTAINS '{self.label}'"
+        )
+        rows = self._az("query", "--wiql", wiql) or []
+        out = []
+        for row in rows:
+            fields = (row or {}).get("fields") or {}
+            tags = [t.strip() for t in str(fields.get("System.Tags", "")).split(";")]
+            req = next((t[len("clew:") :] for t in tags if t.startswith("clew:")), "")
+            if req:
+                state = str(fields.get("System.State", ""))
+                out.append(
+                    Existing(
+                        str(row.get("id")),
+                        req,
+                        str(fields.get("System.Title", "")),
+                        str(fields.get("System.Description", "")),
+                        state != self.closed_state,
+                    )
+                )
+        return out
+
+    ## @brief Create a work item.
+    ## @param item The item.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    def create(self, item: Item) -> None:
+        """@brief Create a work item. @return None."""
+        self._az(
+            "work-item",
+            "create",
+            "--type",
+            self.item_type,
+            "--title",
+            item.title,
+            "--description",
+            item.body,
+            "--fields",
+            f"System.Tags={self.label}; clew:{item.req_id}",
+        )
+
+    ## @brief Update (and reopen) a work item.
+    ## @param existing The work item.
+    ## @param item The catalog's item.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    def update(self, existing: Existing, item: Item) -> None:
+        """@brief Update a work item. @return None."""
+        self._az(
+            "work-item",
+            "update",
+            "--id",
+            existing.number,
+            "--title",
+            item.title,
+            "--description",
+            item.body,
+            "--state",
+            self.open_state,
+            project=False,
+        )
+
+    ## @brief Close a work item with a discussion note.
+    ## @param existing The work item.
+    ## @param note Why.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    def close(self, existing: Existing, note: str) -> None:
+        """@brief Close a work item. @return None."""
+        self._az(
+            "work-item",
+            "update",
+            "--id",
+            existing.number,
+            "--state",
+            self.closed_state,
+            "--discussion",
+            note,
+            project=False,
+        )
+
+
+## @brief Run one `az` argv, bounded.
+## @param argv The command.
+## @return stdout.
+## @version 1
+## @utility
+def _az(argv: list[str]) -> str:
+    """@brief Run az. @return stdout."""
+    done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=120)
+    if done.returncode != 0:
+        raise RuntimeError(f"{' '.join(argv[:4])} failed: {done.stderr.strip()}")
+    return done.stdout
