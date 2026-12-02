@@ -283,6 +283,9 @@ REQUIREMENTS_SCHEMA: dict[str, Any] = {
     "version_field": str,
     ## A Sphinx-needs `needs.json` whose needs join the requirement trace.
     "needs": str,
+    ## clew#85 item 3 (2.7): an in-repository product table {file, id, columns?, dispositions?},
+    ## read by the wiki (clew/wiki/master.py).
+    "master": dict,
 }
 
 ## Keys that MOVED in 2.0.0, refused with where they went rather than as unknown: each was

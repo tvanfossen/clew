@@ -489,7 +489,7 @@ A CSV catalogue cannot nest the mapping, so it declares none.
 `@context REQ-1 op:claim` (2.6) says which payload of a shared bus topic a handler serves, for the
 wiki's declared flows (docs/WIKI.md). It is a known tag, so the gate accepts it.
 
-`satisfies` names requirements in this catalogue, in an `external` one, or as `<catalog>:<id>`;
+`satisfies` names requirements in this catalogue, in an `external` one, as `<catalog>:<id>`, or a row of the product table `requirements.master` declares (2.7);
 a link no catalogue holds is a violation. The index records each link, and a requirement's
 `dossier` carries both directions, `satisfies` and `satisfied_by`. `serves` is read as the same link (2.1), so a
 catalogue already written with `serves:` needs no rename; an entry may use either key, or both.

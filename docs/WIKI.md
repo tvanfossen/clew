@@ -555,3 +555,27 @@ list, `variant: [pro, lite]`) belongs only to those; one that names none belongs
   plain list still means every variant.
 - `clew guard coverage --variant pro` counts pro's requirements only. A function tagged with
   another variant's requirement is neither covered nor an orphan reference.
+
+## A product table in the repository (2.7)
+
+A project often keeps its own product-level table, sections with a scope and an owner, beside the
+library's requirements. Declare it and the wiki shows it as **Product table**, with its own
+columns:
+
+```yaml
+requirements:
+  file: docs/requirements.yaml
+  master:
+    file: docs/product.csv          # CSV, or a YAML list of mappings
+    id: Section                     # the column that names a row
+    columns: [Scope, Owner]         # the columns the page shows
+    dispositions: docs/dispositions.yaml   # optional: {S-3: {status: deferred, note: next release}}
+```
+
+A library requirement maps to a row in one of two ways:
+- `satisfies: [S-2]` names the row's id. The gate accepts a row id as a `satisfies` target.
+- A catalog field names the row: `master: S-1`.
+
+Each row lists the requirements mapped to it. A row with none is flagged `unmapped`. A `master:`
+naming a row the table does not have is a `clew wiki check` problem. Audiences can drop the page
+(`drop: [master]`).

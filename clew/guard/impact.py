@@ -248,6 +248,27 @@ def _get_requirements_config(
     )
 
 
+## @brief The row ids of the in-repository product table, `requirements.master` (clew#85 item 3).
+#  @details A `satisfies` link may name a master row; the gate counts the table's ids as known so
+#  it does not refuse one. Read by the wiki's own reader, so the two never disagree about a row.
+#  @version 1.0
+#  @req REQ-DDB-GUARD-027
+#  @return The row ids; empty when no table is declared
+def load_master_ids(config: dict[str, Any]) -> set[str]:
+    from types import SimpleNamespace
+
+    from ..wiki.master import master_rows
+
+    raw = get_requirements(config).get("master")
+    if not isinstance(raw, dict) or not raw.get("file") or not raw.get("id"):
+        return set()
+    spec = SimpleNamespace(file=str(raw["file"]), id=str(raw["id"]), columns=())
+    try:
+        return {row.id for row in master_rows(Path("."), spec)}
+    except (ValueError, OSError) as exc:
+        raise RequirementsError(f"requirements.master: {exc}") from exc
+
+
 ## @brief The requirement ids of the external catalogues this repository names (GH #68).
 #  v1.1: reads the top-level requirements: section (2.0.0, R5-CFG F7)
 #  v1.2: a `parent: true` catalogue whose clone is absent is recorded unchecked (2.1, #73 item 3)

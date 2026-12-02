@@ -304,14 +304,20 @@ def _report_skips(skipped: list[str]) -> None:
 #  v1.6: reads the top-level requirements: section (2.0.0, R5-CFG F7)
 #  v1.7: an absent parent catalogue's links are unchecked, not refused (2.1, #73 item 3)
 #  v1.8: loads the catalogue's declared failure modes for `@fails_when` (2.2)
-#  @version 1.8
+#  v1.9: the master table's row ids are known `satisfies` targets (clew#85 item 3)
+#  @version 1.9
 #  @utility
 def _validate_files(
     file_paths: list[str],
     config: dict[str, Any],
     no_git: bool = False,
 ) -> list[Violation]:
-    from .impact import load_external_requirements, load_failure_mode_ids, load_requirements_full
+    from .impact import (
+        load_external_requirements,
+        load_failure_mode_ids,
+        load_master_ids,
+        load_requirements_full,
+    )
 
     # THE LOCAL CATALOGUE AND EVERY EXTERNAL ONE (GH #68). The set is passed even when EMPTY —
     # catalogues were looked for and none exists — so the check reports each tag as uncheckable
@@ -320,6 +326,8 @@ def _validate_files(
     ## #73 item 3 (2.1): a parent catalogue not cloned here is recorded, not refused.
     unchecked: list[str] = []
     req_ids = set(local) | set(load_external_requirements(config, unchecked))
+    ## clew#85 item 3: a `satisfies` link may name a row of the in-repository product table.
+    req_ids |= load_master_ids(config)
     # GH #68: every `satisfies` link of the local catalogue must land in some catalogue.
     catalog_file = get_requirements(config).get("file", "")
     violations: list[Violation] = check_satisfies(local, req_ids, catalog_file, unchecked)

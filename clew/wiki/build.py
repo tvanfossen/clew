@@ -149,7 +149,8 @@ def build_wiki(
 ## v21: clew#72 D4: declared pages resolve their steps against the index
 ## v22: clew#85 item 1: build variants: a variant's JUnit
 ## v23: clew#85 item 2: internal flows and dropped sections
-## @version 23
+## v24: clew#85 item 3: the in-repository product table
+## @version 24
 ## @utility
 def _build_site(
     repo_root: Path,
@@ -389,6 +390,10 @@ def _build_site(
         sections.insert(1, _product_section(repo_root, db, config, rules, source, linked))
     if config.sources:
         sections.append(nodes_page(trace, config, source))
+    ## clew#85 item 3: the in-repository product table.
+    from .master import master_page
+
+    sections.append(master_page(repo_root, db, config, source))
     ## clew#85 item 2: an audience's dropped sections leave the source (so the site and its search)
     ## and the nav before the index is written.
     from .audience import drop_sections, unwrap_dropped

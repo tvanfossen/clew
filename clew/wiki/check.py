@@ -43,7 +43,8 @@ from .config import WikiConfig, load_wiki_config
 ## v4: `before_tests` — reports a test run produces are not yet required (round 3, P6c).
 ## @param before_tests True in a hook that runs before the tests write their reports.
 ## v5: clew#72 D4: the unresolved-steps ratchet
-## @version 5
+## v6: clew#85 item 3: the in-repository product table
+## @version 6
 ## @req REQ-DDB-WIKI-003
 def check_wiki(
     repo_root: Path, db: Path, config_path: Path | None = None, *, before_tests: bool = False
@@ -59,6 +60,10 @@ def check_wiki(
     problems += trace_problems(repo_root, db, config)
     ## clew#72 D4: the declared flows' unresolved library steps, against their ceiling.
     problems += declared_step_problems(repo_root, db, config)
+    ## clew#85 item 3: a requirement naming a master row the table does not have.
+    from .master import master_problems
+
+    problems += master_problems(repo_root, db, config)
     return problems + _site_problems(repo_root, config)
 
 

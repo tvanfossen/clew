@@ -178,6 +178,8 @@ DROPPABLE: dict[str, tuple[str, ...]] = {
     "sbom": ("sbom",),
     "nodes": ("nodes",),
     "product": ("product",),
+    ## clew#85 item 3 (2.7): the in-repository product table.
+    "master": ("master",),
 }
 ## Prose read when the section names none.
 DEFAULT_DOCS = ("README.md", "docs/**/*.md", "docs/**/*.rst")
@@ -287,6 +289,18 @@ class SourceSpec:
     id: str = ""
     doc: str = "doc"
     req: str = ""
+
+
+## @brief The in-repository product table (`requirements.master`, clew#85 item 3).
+## @version 1
+@dataclass(frozen=True)
+class MasterSpec:
+    """@brief The table's file, its id column, the columns shown, and the dispositions file."""
+
+    file: str
+    id: str
+    columns: tuple[str, ...] = ()
+    dispositions: str = ""
 
 
 ## @brief One pinned sub-catalog (W8).
@@ -421,6 +435,8 @@ class WikiConfig:
     doc_kinds: tuple[tuple[str, str], ...] = ()
     ## clew#72 (2.6): globs of declared cross-system flow files.
     flows_declared: tuple[str, ...] = ()
+    ## clew#85 item 3 (2.7): the in-repository product table, from `requirements.master`.
+    master: MasterSpec | None = None
 
 
 ## @brief Read and validate a repository's `wiki:` section.
@@ -460,7 +476,8 @@ class WikiConfig:
 ## v30: wiki.flows_declared (clew#72, 2.6)
 ## v31: wiki.check.unresolved_steps (clew#72 D4, 2.6)
 ## v32: clew#85 item 1: build variants: tests.junit per variant
-## @version 32
+## v33: clew#85 item 3: the in-repository product table
+## @version 33
 ## @req REQ-DDB-WIKI-003
 def load_wiki_config(
     repo_root: Path, config_path: Path | None = None
@@ -501,6 +518,7 @@ def load_wiki_config(
         mutations=str(tests["mutations"]) if tests.get("mutations") else None,
         sources=_entries(raw, "sources", _SOURCE, ("name", "path"), _source, problems),
         catalogs=_pinned_catalogs(requirements),
+        master=_master(requirements.get("master"), problems),
         rules=_entries(raw, "rules", _RULE, ("id",), _rule, problems),
         inputs=_inputs(tests, problems),
         theme=_theme(raw.get("theme") or {}, problems),
@@ -849,6 +867,34 @@ def _pinned_catalogs(requirements: dict[str, Any]) -> tuple[CatalogSpec, ...]:
         )
         for e in requirements.get("external") or []
         if isinstance(e, dict) and {"repo", "rev", "path"} <= set(e)
+    )
+
+
+## @brief Parse `requirements.master` (clew#85 item 3).
+## @param raw The value.
+## @param problems Appended to.
+## @return The spec, or None when not declared or unusable.
+## @version 1
+## @utility
+def _master(raw: Any, problems: list[str]) -> MasterSpec | None:
+    """`file` AND `id` ARE REQUIRED; every key is named when refused.
+
+    @brief Parse the master table.
+    @return Spec or None.
+    """
+    if raw is None:
+        return None
+    keys = {"file", "id", "columns", "dispositions"}
+    if not isinstance(raw, dict) or not raw.get("file") or not raw.get("id") or set(raw) - keys:
+        problems.append(
+            "`requirements.master` must be {file, id, columns?, dispositions?} with `file` and `id` set"
+        )
+        return None
+    return MasterSpec(
+        file=str(raw["file"]),
+        id=str(raw["id"]),
+        columns=_strings(raw, "columns", (), "requirements.master", problems),
+        dispositions=str(raw.get("dispositions") or ""),
     )
 
 
