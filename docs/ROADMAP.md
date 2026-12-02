@@ -72,7 +72,7 @@ milestone comes first.
 
 | issue | item | status | proposal |
 |---|---|---|---|
-| #69 | per-path profiles (`guard.validate.paths`); a kernel-doc profile in the guard (index support since 2.0); patch-header validation; how a patch hunk changes the set of documented functions without a working-tree checkout (item 4) | approved | [69](proposals/69-guard-profiles.md) |
+| #69 | per-path profiles (`guard.validate.paths`); a kernel-doc profile in the guard (index support since 2.0); patch-header validation; how a patch hunk changes the set of documented functions without a working-tree checkout (item 4) | landed | [69](proposals/69-guard-profiles.md) |
 
 ## v2.9.0 — Reserved: grid fixes
 

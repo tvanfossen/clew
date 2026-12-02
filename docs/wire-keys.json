@@ -630,6 +630,7 @@
   "report_keys": [
    "direct_tested",
    "entries",
+   "patch_functions",
    "schema_version",
    "unmapped",
    "unmapped_files"

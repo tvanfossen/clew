@@ -1,6 +1,6 @@
 # #69 Guard profiles: per-path rules, kernel-doc, patch headers, and functions a patch changes
 
-status: approved (owner Q/A 2026-12-02)
+status: landed (2.8)
 milestone: v2.8.0
 
 ## Problem
@@ -79,3 +79,18 @@ plus a real public kernel-style tree if one is in reach (counts of each violatio
    adds a function must document it in the same patch).
 
 Owner Q/A 2026-12-02: 1. `none` is counted and named in the skip report; 2. `Return:` is required for non-void functions; 3. the patch header is the lines before the first `---` / `diff --git`; 4. patch functions are reported in impact.json, not gated.
+
+## As built
+- Items 1-3 (4e4d6b6b):
+  - `guard.validate.paths`, first match wins through the gate's own glob semantics; `none` is
+    named in the skip report;
+  - `kernel-doc` is read with the index's own parser. A summary-less head is reported as
+    "no description", by the gate reading the comment above, without changing the parser;
+  - `patch` checks the header before `---` / `diff --git`, with `catalog_field` checked against
+    the same id set as `@req`.
+- Item 4 (this commit): clew/guard/patchfuncs.py rebuilds each hunk's old side (context plus `-`)
+  and new side (context plus `+`) and parses both with the gate's C parser, under the gate's
+  defaults, not the repository's config. It reports a definition on a `+` line with no old
+  counterpart as added, the reverse as removed, and a function on both sides with a changed line
+  as modified. `patch_functions` is in impact.json, additive (schema_version 1;
+  docs/wire-keys.json regenerated).

@@ -80,6 +80,8 @@ class ImpactExtras:
     unmapped_files: list[str] = field(default_factory=list)
     ## 2.3 (clew#76): changes no requirement reaches but a test calls directly.
     direct_tested: list[dict[str, Any]] = field(default_factory=list)
+    ## 2.8 (clew#69 item 4): per changed patch file, the C functions its hunks add, remove, modify.
+    patch_functions: list[dict[str, Any]] = field(default_factory=list)
 
 
 ## @brief Collect all changed lines for a file from branch diff and/or staged changes.
@@ -793,7 +795,14 @@ IMPACT_SCHEMA_VERSION = 1
 IMPACT_ENTRY_KEYS = ("functions", "req_id", "req_name", "reviewers", "tests")
 IMPACT_FUNCTION_KEYS = ("direct_tests", "file", "name", "version", "via")
 ## 2.1 (clew#74): the report's own keys; `unmapped` and `unmapped_files` only after a reach step.
-IMPACT_REPORT_KEYS = ("direct_tested", "entries", "schema_version", "unmapped", "unmapped_files")
+IMPACT_REPORT_KEYS = (
+    "direct_tested",
+    "entries",
+    "patch_functions",
+    "schema_version",
+    "unmapped",
+    "unmapped_files",
+)
 
 
 ## @brief Render impact entries as a versioned JSON object.
@@ -802,7 +811,8 @@ IMPACT_REPORT_KEYS = ("direct_tested", "entries", "schema_version", "unmapped", 
 #  v2.1 (2.1, clew#74): `tests`, `via`, `unmapped`, `unmapped_files`, each only when computed;
 #  additive, so schema_version stays 1.
 #  v2.2: direct_tests and direct_tested, additive (2.3, clew#76)
-#  @version 2.2
+#  v2.3: patch_functions, additive (2.8, clew#69 item 4)
+#  @version 2.3
 #  @req REQ-DDB-GUARD-010
 #  @return JSON-formatted impact report string
 def format_json(entries: list[ImpactEntry], extras: ImpactExtras | None = None) -> str:
@@ -835,6 +845,7 @@ def format_json(entries: list[ImpactEntry], extras: ImpactExtras | None = None) 
             unmapped=extras.unmapped,
             unmapped_files=extras.unmapped_files,
             direct_tested=extras.direct_tested,
+            patch_functions=extras.patch_functions,
         )
     return json.dumps(data, indent=2) + "\n"
 
@@ -902,7 +913,8 @@ def impact_entries(
 ## @brief The full report: entries with covering tests and `via`, and the unmapped lists.
 #  @details 2.1 (clew#74). The gate runs at the repository root (pre-commit's working
 #  directory); the caller walk reads that repository's existing index, never builds one.
-#  @version 1.0
+#  v1.1: patch_functions for changed patch files (clew#69 item 4)
+#  @version 1.1
 #  @req REQ-DDB-GUARD-010
 #  @return (entries, extras)
 def impact_report(
@@ -923,4 +935,25 @@ def impact_report(
     root = Path.cwd()
     owners = OwnerResolver.from_repo(root, config.get("owners"))
     reach = Reach(find_index(root), repo_root=root, config=config)
-    return build_report(changed, config, owners, reach, unmapped_files)
+    entries, extras = build_report(changed, config, owners, reach, unmapped_files)
+    ## clew#69 item 4: a changed patch file's own function-level changes, read from the patch alone.
+    if extras is not None:
+        extras.patch_functions = _patch_functions(file_paths)
+    return entries, extras
+
+
+## @brief The function-level changes of each changed patch file (clew#69 item 4).
+#  @version 1.0
+#  @utility
+#  @return Rows {patch, file, added, removed, modified}
+def _patch_functions(file_paths: list[str]) -> list[dict[str, Any]]:
+    from .patchfuncs import patch_functions
+
+    rows = []
+    for path in file_paths:
+        if path.endswith((".patch", ".diff")) and Path(path).is_file():
+            rows += [
+                {"patch": path, **r}
+                for r in patch_functions(Path(path).read_text(errors="replace"))
+            ]
+    return rows

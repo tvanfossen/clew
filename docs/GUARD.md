@@ -439,6 +439,18 @@ guard:
     `files:` regex); the gate checks only what pre-commit hands it.
 - **none.** The file is not checked, and the skip report names the glob that chose `none`.
 
+**What a patch changes.** `clew guard impact` lists, for each changed `.patch` / `.diff`, the C
+functions its hunks add, remove and modify. They are read from the patch alone, with no checkout:
+each side of each hunk is parsed with the gate's C parser.
+
+```json
+{"patch_functions": [{"patch": "patches/0001.patch", "file": "drivers/x.c",
+                      "added": ["foo"], "removed": ["bar"], "modified": ["baz"]}]}
+```
+
+It is reported, never gated. A hunk that shows only part of a function claims nothing about the
+rest of it.
+
 ### `impact`
 
 | Key | Type | Default | Description |

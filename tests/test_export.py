@@ -238,9 +238,12 @@ def test_the_impact_report_shape_is_in_the_manifest() -> None:
     ## SPEC CHANGED (2.3, clew#76 item 3, owner 2026-11-27 "finish building the complete thing"):
     ## `direct_tests` on a function and the report's `direct_tested`, additive again.
     assert impact["function_keys"] == ["direct_tests", "file", "name", "version", "via"]
+    ## SPEC CHANGED (2.8, clew#69 item 4, owner Q/A 2026-12-02 "reported, not gated"): the report's
+    ## `patch_functions`, additive, so schema_version stays 1.
     assert impact["report_keys"] == [
         "direct_tested",
         "entries",
+        "patch_functions",
         "schema_version",
         "unmapped",
         "unmapped_files",
