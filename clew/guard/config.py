@@ -398,6 +398,10 @@ CONFIG_SCHEMA: dict[str, Any] = {
         ## literal version, `auto:git` or `auto:cmake` (was `version_gate.current_version`).
         "current_version": str,
         "bus": {"vocabulary": list, "handlers": list, "senders": list},
+        ## clew#69 (2.8): glob -> profile (GUARD_PROFILES); the first matching glob wins.
+        "paths": dict,
+        ## clew#69: the `patch` profile's header fields {Key: regex} and the catalog-checked field.
+        "patches": {"fields": dict, "catalog_field": str},
     },
     "impact": {
         "report_dir": str,
@@ -500,6 +504,26 @@ def _exclude_errors(user_config: dict[str, Any]) -> list[str]:
     ]
 
 
+## The profiles `guard.validate.paths` may name (clew#69, 2.8). `doxygen` is every file's default.
+GUARD_PROFILES = ("doxygen", "kernel-doc", "patch", "none")
+
+
+## @brief Refuse a `validate.paths` profile the gate does not have (clew#69).
+#  @version 1.0
+#  @utility
+#  @return Errors
+def _profile_errors(user_config: dict[str, Any]) -> list[str]:
+    validate = user_config.get("validate") if isinstance(user_config, dict) else None
+    paths = validate.get("paths") if isinstance(validate, dict) else None
+    if not isinstance(paths, dict):
+        return []
+    return [
+        f"guard.validate.paths[{glob!r}] is {profile!r}; profiles: {', '.join(GUARD_PROFILES)}"
+        for glob, profile in paths.items()
+        if profile not in GUARD_PROFILES
+    ]
+
+
 ## @brief Refuse an `exemption_reason` setting other than `required` or `optional`.
 #  @version 1.0
 #  @utility
@@ -539,7 +563,8 @@ def _ratio_errors(user_config: dict[str, Any]) -> list[str]:
 #  v1.3: 1.x regex excludes are refused with the glob and re: forms (2.0.0, R5-CFG F18)
 #  v1.4: a coverage.min_req_ratio outside (0, 1] is refused (2.0.0, PG3)
 #  v1.5: an exemption_reason other than required / optional is refused (2.0.0, PG3b)
-#  @version 1.5
+#  v1.6: an unknown validate.paths profile is refused (clew#69)
+#  @version 1.6
 #  @req REQ-DDB-GUARD-012
 #  @return List of error strings, empty if config is valid
 def validate_config_schema(user_config: dict[str, Any]) -> list[str]:
@@ -549,6 +574,7 @@ def validate_config_schema(user_config: dict[str, Any]) -> list[str]:
         + _exclude_errors(rest)
         + _ratio_errors(rest)
         + _reason_errors(rest)
+        + _profile_errors(rest)
         + _validate_node(rest, CONFIG_SCHEMA, "")
     )
 

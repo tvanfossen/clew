@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import difflib
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -1403,3 +1404,157 @@ def _bus_vocabulary(
         for value in values
         if not value.split() or value.split()[0] not in vocabulary
     ]
+
+
+## @brief The profile a file is checked under (clew#69): the first `validate.paths` glob it matches.
+#  @details The gate's own glob semantics (`filters.excluded_by`), one pattern at a time, in the
+#  order the declaration writes them; a file no glob names is `doxygen`.
+#  @version 1.0
+#  @req REQ-DDB-GUARD-001
+#  @return (profile, the glob that chose it, or "")
+def profile_match(file_path: str, paths: dict[str, str] | None) -> tuple[str, str]:
+    from .filters import excluded_by
+
+    for glob, profile in (paths or {}).items():
+        if excluded_by(file_path, [glob]) is not None:
+            return str(profile), str(glob)
+    return "doxygen", ""
+
+
+## @brief The profile name alone (clew#69).
+#  @version 1.0
+#  @utility
+#  @return Profile
+def profile_for(file_path: str, paths: dict[str, str] | None) -> str:
+    return profile_match(file_path, paths)[0]
+
+
+## @brief Check C functions against the kernel-doc profile (clew#69 item 2).
+#  @details The index's own parser (`clew.kerneldoc.parse_kerneldoc`), so the two never disagree
+#  about a block. A function needs a block naming it, a description, every parameter documented
+#  and none extra, and `Return:` when it returns a value. `@version` and `@req` are not required.
+#  @version 1.0
+#  @req REQ-DDB-GUARD-001
+#  @return One violation per broken rule
+def check_kernel_doc(functions: list[Function], file_path: str, content: str) -> list[Violation]:
+    from ..kerneldoc import parse_kerneldoc
+
+    blocks = {b["name"]: b for b in parse_kerneldoc(content) if b.get("kind") == "function"}
+    lines = content.splitlines()
+    out: list[Violation] = []
+    for func in functions:
+        if func.is_declaration:
+            continue
+        block = blocks.get(func.name)
+        problems = _kernel_doc_problems(func, block, lines)
+        out += [
+            Violation(
+                file=file_path,
+                line=func.def_line + 1,
+                check="kernel-doc",
+                qualified=func.qualified,
+                message=m,
+            )
+            for m in problems
+        ]
+    return out
+
+
+## @brief What one function's kernel-doc block lacks.
+#  @version 1.0
+#  @utility
+#  @return Messages
+def _kernel_doc_problems(func: Function, block: dict | None, lines: list[str]) -> list[str]:
+    if block is None:
+        ## A HEAD WITH NO SUMMARY (`/** foo()`) is not a block to the index's parser, which needs
+        ## `foo() - summary`, but the author did write one: say what it lacks, not that it is absent.
+        if _bare_head_above(func, lines):
+            return [f"kernel-doc for '{func.name}' has no description after '{func.name}() -'"]
+        return [f"Function '{func.name}' has no kernel-doc block (/** {func.name}() - summary */)"]
+    out = []
+    if not (block.get("brief") or "").strip():
+        out.append(f"kernel-doc for '{func.name}' has no description after '{func.name}() -'")
+    documented = set(json.loads(block.get("params") or "{}"))
+    actual = _parameter_names(func.signature)
+    out += [
+        f"kernel-doc for '{func.name}' does not document parameter '@{p}:'"
+        for p in actual
+        if p not in documented
+    ]
+    out += [
+        f"kernel-doc for '{func.name}' documents '@{p}:', which is not a parameter"
+        for p in sorted(documented - set(actual))
+        if p != "..."
+    ]
+    if not (block.get("returns") or "").strip() and not _is_void_function(func, lines):
+        out.append(
+            f"kernel-doc for '{func.name}' has no 'Return:' section, and the function returns a value"
+        )
+    return out
+
+
+## @brief The parameter names of a C parameter list.
+#  @version 1.0
+#  @utility
+#  @return Names, in order; empty for `(void)` or `()`
+def _parameter_names(signature: str) -> list[str]:
+    inner = signature.strip()[1:-1].strip() if signature.strip().startswith("(") else signature
+    if inner in ("", "void"):
+        return []
+    names = []
+    for part in inner.split(","):
+        part = re.sub(r"\[[^\]]*\]", "", part).strip()
+        if part == "...":
+            names.append("...")
+            continue
+        m = re.search(r"([A-Za-z_]\w*)\s*\)?\s*(?:\([^)]*\))?\s*$", part)
+        if m:
+            names.append(m.group(1))
+    return names
+
+
+## @brief Whether the comment directly above a function opens with its bare name, `name()`.
+#  @version 1.0
+#  @utility
+#  @return True when the block above starts `/**` then ` * name()` with nothing after it
+def _bare_head_above(func: Function, lines: list[str]) -> bool:
+    i = func.def_line - 1
+    while i >= 0 and not lines[i].strip().startswith("/**"):
+        if lines[i].strip() and not lines[i].strip().startswith(("*", "*/")):
+            return False
+        i -= 1
+    if i < 0 or i + 1 >= len(lines):
+        return False
+    return re.fullmatch(rf"\*\s*{re.escape(func.name)}\(\)\s*", lines[i + 1].strip()) is not None
+
+
+## @brief Check a patch file's header fields (clew#69 item 3, the `patch` profile).
+#  @details The header is every line before the first `---` or `diff --git` line, where
+#  `git format-patch` trailers and quilt headers live, so a hunk's text never satisfies a field.
+#  Each `validate.patches.fields` entry is a `Key: value` line whose value must match its regex;
+#  `catalog_field`'s value must be a requirement the catalog holds.
+#  @version 1.0
+#  @req REQ-DDB-GUARD-001
+#  @return One violation per missing field, refused value or unknown requirement
+def check_patch_header(
+    file_path: str, content: str, patches: dict[str, Any], req_ids: set[str] | None
+) -> list[Violation]:
+    header: dict[str, str] = {}
+    for line in content.splitlines():
+        if line.startswith("---") or line.startswith("diff --git"):
+            break
+        key, sep, value = line.partition(":")
+        if sep and key and " " not in key.strip():
+            header.setdefault(key.strip(), value.strip())
+    out: list[str] = []
+    for field_name, pattern in (patches.get("fields") or {}).items():
+        value = header.get(str(field_name))
+        if value is None:
+            out.append(f"patch header has no '{field_name}:' field")
+        elif re.search(str(pattern), value) is None:
+            out.append(f"patch header '{field_name}: {value}' does not match {pattern!r}")
+    catalog_field = patches.get("catalog_field")
+    value = header.get(str(catalog_field)) if catalog_field else None
+    if value and req_ids is not None and value not in req_ids:
+        out.append(f"patch header '{catalog_field}: {value}' names no requirement in the catalog")
+    return [Violation(file=file_path, line=1, check="patch", message=m) for m in out]

@@ -374,6 +374,9 @@ Every key below lives under the `guard:` section of `.clew.yaml`.
 | `bus.handlers` | list | — | Name globs of functions that cross a bus, which must carry a bus tag |
 | `bus.senders` | list | — | Calls that choose a topic; a function calling one must carry a bus tag |
 | `bus.vocabulary` | list | — | Allowed first words of a bus tag |
+| `paths` | dict | — | Glob to profile, the first match winning: `doxygen` (every file's default), `kernel-doc`, `patch`, `none` (2.8) |
+| `patches.fields` | dict | — | The `patch` profile's header fields, `{Key: regex}` (2.8) |
+| `patches.catalog_field` | str | — | The header field whose value must be a catalog requirement (2.8) |
 
 The **bus tags are the event vocabulary** — the top-level `event_tags:` the index reads, or the
 index's built-in one when none is declared (2.0.0; `validate.bus.tags` is refused with that
@@ -404,6 +407,37 @@ declared, so a convention one part of clew asks for is never an unknown tag to a
 `version.tag` exists because the gate treats the tag as a **revision counter**, where doxygen
 documents `\version` as prose. A project using `\version` idiomatically can point the gate at
 another tag and alias it: `version: {tag: "@revision"}` plus `extra_tags: ["revision"]`.
+
+#### Per-path profiles (2.8)
+
+One repository can mix gated tooling, kernel-style C and a patch series:
+
+```yaml
+guard:
+  validate:
+    paths:
+      "drivers/legacy/**": none        # not checked, but named in the skip report every run
+      "drivers/**": kernel-doc
+      "patches/*.patch": patch
+    patches:
+      fields: {Upstream-Status: "^(Pending|Submitted|Accepted)$", Tracking-Id: "^REQ-[A-Z]+-[0-9]+$"}
+      catalog_field: Tracking-Id
+```
+
+- **kernel-doc.** A C function needs a kernel-doc block naming it (`/** foo() - summary`), read by
+  the same parser as the index's kernel-doc layer.
+  - The block needs a description after `foo() -`.
+  - Every parameter is documented (`@arg:`), and none is documented that does not exist.
+  - It needs a `Return:` section when the function returns a value.
+  - `@version` and `@req` are neither required nor refused, so upstream-bound code stays clean.
+- **patch.** The header is every line before the first `---` or `diff --git` line, where
+  `git format-patch` trailers and quilt headers live.
+  - Each field must be present and match its regex.
+  - `catalog_field`'s value must be a requirement in the catalog.
+  - A field that appears only in a hunk does not count.
+  - The hook's own `files:` must include the patch files (`types_or: [c, python, diff]` or a
+    `files:` regex); the gate checks only what pre-commit hands it.
+- **none.** The file is not checked, and the skip report names the glob that chose `none`.
 
 ### `impact`
 

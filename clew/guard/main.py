@@ -29,7 +29,10 @@ from .checks import (
     check_fails_when_exists,
     check_fails_when_markers,
     check_req_exists,
+    check_kernel_doc,
+    check_patch_header,
     check_satisfies,
+    profile_match,
     check_return_presence,
     check_tags,
     check_unknown_tags,
@@ -199,7 +202,9 @@ def _add_files_parser(subparsers: argparse._SubParsersAction) -> None:
 #  v1.19: check_exemption_reasons (2.0.0, PG3b)
 #  v1.20: check_fails_when_exists, against the catalogue's declared failure modes (2.2)
 #  v1.21: check_fails_when_markers, the inline per-assertion form (2.2, flowchart F2)
-#  @version 1.21
+#  v1.22: per-path profiles: `none` skipped and named, `kernel-doc` checked as kernel-doc, `patch`
+#  checked by its header (clew#69)
+#  @version 1.22
 #  @req REQ-DDB-GUARD-001
 def validate_file(
     file_path: str,
@@ -225,7 +230,24 @@ def validate_file(
             skipped.append(skip)
         return []
 
+    ## clew#69: the file's profile. `none` is not checked and is named in the skip report.
+    profile, chosen_by = profile_match(file_path, validate.get("paths"))
+    if profile == "none":
+        logger.info("Skipping %s — profile none (%s)", file_path, chosen_by)
+        if skipped is not None:
+            skipped.append(f"profile none ({chosen_by})")
+        return []
+
+    if profile == "patch":
+        return check_patch_header(
+            file_path,
+            Path(file_path).read_text(errors="replace"),
+            validate.get("patches") or {},
+            req_ids,
+        )
     functions = parse_source_file(file_path, config)
+    if profile == "kernel-doc" and functions is not None:
+        return check_kernel_doc(functions, file_path, Path(file_path).read_text(errors="replace"))
     if functions is None:
         logger.debug("Skipping %s — no matching language config", file_path)
         ## REPORTED ONLY WHEN THE GATE SHIPS A LANGUAGE FOR IT (group A, 1.1.0 merge review).
