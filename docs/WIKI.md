@@ -505,6 +505,12 @@ sequence:
   | unresolved | the step names a topic, and nothing in the repository declares it |
   | outside | neither lane is this repository |
   | untagged | a library step with no `bus` |
+- **Keep the tags from drifting.** The gate's bus rule keeps step linking from degrading quietly:
+  `guard: {validate: {bus: {senders: [mqtt_publish], handlers: ["on_*"], vocabulary: [MQTT]}}}`.
+  A function that calls a declared sender, or matches a handler glob, must carry `@emits` /
+  `@handles` (or an exemption), naming a bus in the vocabulary (docs/GUARD.md). A tag's bus may be
+  its first word (`@handles MQTT dev/+/claim`, the gate's form) or the text before `:`
+  (`MQTT:dev/+/claim`); both resolve the same step.
 - **A ratchet on the gap.** `wiki: {check: {unresolved_steps: 12}}` fails `clew wiki check` when
   more library steps than that are unresolved, naming each step's `file:line`. Lower the number
   as you close gaps. Without it the count is logged, never enforced.

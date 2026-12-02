@@ -28,6 +28,7 @@ rest.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,26 +52,46 @@ class StepResolution:
     functions: tuple[tuple[str, str], ...] = ()
 
 
+## @brief A topic's bus and its path: the text before the first `:` or run of whitespace.
+## @param topic A topic as a tag or a step writes it.
+## @return (bus, upper-cased; path).
+## @version 1
+## @utility
+def bus_topic(topic: str) -> tuple[str, str]:
+    """BOTH SPELLINGS ARE ONE TOPIC. `guard.validate.bus` takes the bus as the tag's FIRST WORD
+    (`@handles MQTT dev/+/claim`), which the importer stores as "MQTT dev/+/claim"; a declared step
+    reads naturally as `bus: "MQTT:dev/+/claim"`. Found reading the existing rule (D5).
+
+    @brief Split a topic.
+    @return Pair.
+    """
+    m = re.match(r"\s*([^\s:]+)(?::\s*|\s+)(.*)$", topic)
+    return (m.group(1).upper(), m.group(2).strip()) if m else ("", topic.strip())
+
+
 ## @brief Whether two topics match, MQTT wildcards honoured on either side as written.
 ## @param a A topic.
 ## @param b Another.
 ## @return True when they match.
-## @version 1
+## v2: the bus is the first word or the text before `:`, case-insensitive (D5)
+## @version 2
 ## @utility
 def topics_match(a: str, b: str) -> bool:
-    """A PREFIX (`MQTT:`, `EVENT:`) MUST AGREE: a wildcard never crosses buses.
+    """A BUS MUST AGREE: a wildcard never crosses buses.
 
     @brief Match topics.
     @return Bool.
     """
-    if a == b:
+    pa, ra = bus_topic(a)
+    pb, rb = bus_topic(b)
+    if pa != pb:
+        return False
+    if ra == rb:
         return True
-    pa, _, ra = a.partition(":")
-    pb, _, rb = b.partition(":")
-    if pa != pb or pa.upper() != "MQTT":
+    if pa != "MQTT":
         return False
     sa, sb = ra.split("/"), rb.split("/")
-    for i, (x, y) in enumerate(zip(sa, sb)):
+    for x, y in zip(sa, sb):
         if "#" in (x, y):
             return True
         if x != y and "+" not in (x, y):

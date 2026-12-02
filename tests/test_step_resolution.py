@@ -241,3 +241,33 @@ def test_the_page_shows_each_steps_status_and_its_functions(tmp_path: Path) -> N
     for word in ("resolved", "ambiguous", "unresolved", "outside", "untagged"):
         assert word in text, word
     assert "on_claim" in text and "2 of 5 library steps resolved" in text
+
+
+@pytest.mark.parametrize(
+    "a,b,match",
+    [
+        ("MQTT dev/+/claim", "MQTT:dev/+/claim", True),
+        ("EVENT FOO", "EVENT:FOO", True),
+        ("mqtt:dev/1/claim", "MQTT dev/+/claim", True),
+        ("MQTT dev/a", "HTTP:dev/a", False),
+    ],
+)
+def test_a_tag_written_the_guards_way_matches_a_step_written_with_a_colon(
+    a: str, b: str, match: bool
+) -> None:
+    """@brief Found reading the existing bus rule (D5): `guard.validate.bus` takes the bus as the tag's
+    FIRST WORD (`@handles MQTT dev/+/claim`), which the importer stores as "MQTT dev/+/claim". The
+    prefix is the first word or the text before `:`, compared case-insensitively.
+    """
+    from clew.wiki.stepresolve import topics_match
+
+    assert topics_match(a, b) is match and topics_match(b, a) is match
+
+
+def test_a_handler_tagged_the_guards_way_resolves_the_step(tmp_path: Path) -> None:
+    """@brief End to end: `@handles MQTT dev/+/claim` resolves `bus: "MQTT:dev/+/claim"`."""
+    from clew.wiki.stepresolve import resolve_steps
+
+    db = _db(tmp_path, [(1, "on_claim", 1, _HANDLES.format(topic="MQTT dev/+/claim"))])
+    flow = _flow(tmp_path, STEPS)
+    assert resolve_steps(db, flow)[2].status == "resolved"

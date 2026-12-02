@@ -1,6 +1,6 @@
 # #72 Declared cross-system flows (items 1–3)
 
-status: approved (owner Q/A 2026-12-01)
+status: landed (2.6)
 milestone: v2.6.0
 
 ## Problem
@@ -123,3 +123,14 @@ Owner Q/A 2026-12-01: approved as drafted. 1. the file shape above; 2. `@context
 - D4: five statuses (resolved, ambiguous, unresolved, outside, untagged). `untagged` is new: a
   library step that names no bus has nothing to resolve by, which is neither "unresolved" nor
   "outside".
+- D5 (owner Q/A 2026-12-01): NO NEW KEY. The rule decision 4 asked for has shipped since 1.4.0 (W10,
+  REQ-DDB-GUARD-026): `guard.validate.bus: {senders, handlers, vocabulary}`. A function calling a
+  declared sender, or matching a handler glob, must carry an event tag or an exemption, naming a
+  bus in the vocabulary. My proposal missed it because I did not check the guard before drafting;
+  `guard.validate.bus_calls` would have been a second spelling of `validate.bus.senders`. Its
+  tests are tests/guard/test_guard_bus.py. WIKI.md now points at it.
+- D5 fix, found reading that rule. The gate takes a tag's bus as its FIRST WORD (`@handles MQTT
+  dev/+/claim`), which the importer stores as "MQTT dev/+/claim". D4's matcher split the bus on
+  `:` only, so a step written `MQTT:dev/+/claim` could never resolve against a tag written the
+  gate's way. `stepresolve.bus_topic` now reads the bus as the first word or the text before `:`,
+  case-insensitively.
