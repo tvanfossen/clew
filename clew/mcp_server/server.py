@@ -2291,7 +2291,8 @@ class DocsDbServer:
     ## @param target The caller's target: a host repository name, optionally `name@rev`.
     ## @param sub_index A part of it, or None.
     ## @return Its Target.
-    ## @version 1
+    ## v2: an undeclared sub_index is refused under a grant (2.9, #93 H1/H2)
+    ## @version 2
     ## @req REQ-DDB-MCP-001
     def _granted(self, target: str, sub_index: str | None) -> Target:
         """ONE REFUSAL FOR EVERYTHING OUTSIDE THE GRANT: a repository the host keeps but the token
@@ -2308,6 +2309,12 @@ class DocsDbServer:
         repo, rev = split_revision(target)
         clones = host_repos(self.registry.home)
         if repo not in grant.repos or repo not in clones:
+            raise RuntimeError(granted_unknown(target, grant))
+        ## #93 H1/H2 (2.9): a `sub_index` must be one the repository's own declaration names.
+        ## An invented one registered a new target before its refusal (H2) and, with `@rev`, got
+        ## its own revisions root and keep-5 budget, so a token holder could make the host check
+        ## out and build without bound (H1). Refused here, before anything is registered or built.
+        if sub_index is not None and sub_index not in _buildable_sub_indexes(clones[repo]):
             raise RuntimeError(granted_unknown(target, grant))
         local = str(clones[repo]) + (f"@{rev}" if rev is not None else "")
         reset = REQUEST_GRANT.set(None)

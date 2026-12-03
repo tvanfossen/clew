@@ -332,3 +332,36 @@ def test_a_host_daemon_serves_a_token_its_repository_and_nothing_else(tmp_path: 
     finally:
         proc.terminate()
         proc.wait(timeout=20)
+
+
+def test_a_grant_refuses_a_sub_index_the_repository_does_not_declare(tmp_path: Path) -> None:
+    """#93 H1 (high) and H2 (medium), 2.9. Under a grant, an invented `sub_index` resolved by the
+    ordinary rules: without `@rev` it registered a new target and directory before the refusal
+    (H2), and with `@rev` it got its own `revisions/<slug>.<name>/` root with its own keep-5, so a
+    token holder could make the host check out and build without bound (H1). Now a `sub_index`
+    outside the repository's own declared set is refused, by the grant's one message shape,
+    before anything is registered, cloned or built.
+
+    @brief An undeclared sub_index is refused under a grant and leaves no state behind.
+    """
+    from clew.hostrepos import host_repos
+    from clew.hosttokens import Grant
+    from clew.mcp_server import state as st
+    from clew.mcp_server.server import REQUEST_GRANT, build_server
+
+    home = _host(tmp_path)
+    registry = st.TargetRegistry(home)
+    _mcp, server = build_server(registry)
+    head = _git(host_repos(home)["alpha"], "rev-parse", "HEAD")
+    before = len(registry.targets())
+    reset = REQUEST_GRANT.set(Grant("ci", ("alpha",)))
+    try:
+        for asked in ("alpha", f"alpha@{head[:8]}"):
+            for name in ("pad1", "pad2"):
+                with pytest.raises(RuntimeError) as refused:
+                    server.resolve_target(asked, name)
+                assert str(home) not in str(refused.value)
+    finally:
+        REQUEST_GRANT.reset(reset)
+    assert len(registry.targets()) == before
+    assert not (home / "revisions").exists() or not any((home / "revisions").iterdir())

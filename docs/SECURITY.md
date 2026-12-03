@@ -255,3 +255,8 @@ it was fixed. Fixes land RED-first, one class per commit.
   clew's two inline players by hash, refuses any other `.js` under `/r/`, and the build renders
   a repository's raw HTML as text. The cost: a repository whose docs rely on raw HTML (badges,
   layout) sees it as text in its clew wiki.
+- **A host token holder could make the host check out and build without bound** (high). An
+  invented `sub_index` got its own revisions directory with its own keep-5 budget, and without
+  `@rev` it registered a new target and directory before being refused. Under a grant, a
+  `sub_index` must now be one the repository's own declaration names; anything else is refused,
+  with the grant's single refusal message, before anything is registered, cloned or built.
