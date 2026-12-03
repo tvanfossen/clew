@@ -17,6 +17,8 @@ and a fix made entirely in `@utility` helpers named no requirement at all.
 
 from __future__ import annotations
 
+from .._common import ro_uri
+
 import logging
 import sqlite3
 from dataclasses import dataclass
@@ -168,21 +170,23 @@ class Reach:
 
     ## @brief The requirements a function without `@req` reaches through its callers.
     #  v1.1: rows matched by identity (clew#76)
-    #  @version 1.1
+    #  v1.2: read-only URI quoted (2.9, #93 I8)
+    #  @version 1.2
     #  @req REQ-DDB-GUARD-010
     #  @param changed The changed function.
     #  @return [(req_id, caller chain ending at the `@req` function)], by requirement id.
     def via(self, changed: Any) -> list[tuple[str, list[str]]]:
         if self.db is None:
             return []
-        conn = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(self.db), uri=True)
         try:
             return _walk(conn, _rowids(conn, changed))
         finally:
             conn.close()
 
     ## @brief Why a function NOTHING in the repository calls has no caller (clew#80).
-    #  @version 1.0
+    #  v1.1: read-only URI quoted (2.9, #93 I8)
+    #  @version 1.1
     #  @req REQ-DDB-GUARD-010
     #  @param changed The changed function.
     #  @return external.DECLARED_ELSEWHERE / PUBLIC_ENTRY, or None (it has a caller, is neither,
@@ -192,7 +196,7 @@ class Reach:
 
         if self.db is None:
             return None
-        conn = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(self.db), uri=True)
         try:
             rowids = _same_function(conn, _rowids(conn, changed))
             if not rowids or _outside_callers(conn, rowids) or _overridden(conn, rowids):
@@ -242,14 +246,15 @@ class Reach:
     ## @brief The requirements the changed function's own index row carries.
     #  @details The index holds a declaration and its definition as ONE row, so a header
     #  prototype without `@req` gets its definition's tags here (2.2, clew#76).
-    #  @version 1.0
+    #  v1.1: read-only URI quoted (2.9, #93 I8)
+    #  @version 1.1
     #  @req REQ-DDB-GUARD-010
     #  @param changed The changed function.
     #  @return Requirement ids, sorted; empty with no index or no tagged row.
     def own_reqs(self, changed: Any) -> list[str]:
         if self.db is None:
             return []
-        conn = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(self.db), uri=True)
         try:
             rowids = _rowids(conn, changed)
             marks = ",".join("?" * len(rowids))
@@ -270,14 +275,15 @@ class Reach:
     #  test): such a test covers the function with or without a requirement tag. A Catch2 case is
     #  named by its title; a caller in test code that is not itself a test (a rig, a fixture
     #  helper) is looked through ONE hop to the tests calling it.
-    #  @version 1.1
+    #  v1.2: read-only URI quoted (2.9, #93 I8)
+    #  @version 1.2
     #  @req REQ-DDB-GUARD-010
     #  @param changed The changed function.
     #  @return [TestRef], by file then name; empty with no index.
     def direct_tests(self, changed: Any) -> list[TestRef]:
         if self.db is None:
             return []
-        conn = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(self.db), uri=True)
         try:
             refs: set[TestRef] = set()
             for rowid in _rowids(conn, changed):

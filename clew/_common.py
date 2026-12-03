@@ -135,6 +135,23 @@ def within_repo(
     return None
 
 
+## @brief The read-only SQLite URI for a database path, the path percent-quoted (2.9, #93 I8).
+## @param path The database file.
+## @return `file:<quoted path>?mode=ro`.
+## @version 1
+## @utility
+def ro_uri(path: Path | str) -> str:
+    """`f"file:{path}?mode=ro"` let a `?`, `#` or `%` in a path (a repository's directory name
+    becomes its slug) change the parsed URI, so status reads of that repository failed.
+
+    @brief Quote a read-only SQLite URI.
+    @return URI.
+    """
+    from urllib.parse import quote
+
+    return f"file:{quote(str(path))}?mode=ro"
+
+
 ## @brief os.environ + NO_COLOR/TERM=dumb so pipeline subprocesses emit no ANSI.
 ## @version 2
 ## @req REQ-DDB-PIPE-006

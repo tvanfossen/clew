@@ -41,10 +41,13 @@ is exactly the accepted-but-unread failure this project keeps finding.
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
+import re
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from ._common import logger
 
@@ -103,10 +106,64 @@ def refuse_shell(_kconf: object, _name: str, command: str) -> str:
 functions = {"shell": (refuse_shell, 1, 1)}
 
 
+_PARSE_LOCK = threading.Lock()
+
+
+## @brief An `os` stand-in for kconfiglib: every attribute is the real `os`'s, except the
+##        environment, which is the parse's own mapping.
+## @version 1
+## @utility
+class _EnvironmentView:
+    """@brief kconfiglib's `os` during a parse."""
+
+    ## @brief Hold the parse's environment.
+    ## @param environ The minimal mapping.
+    ## @version 1
+    ## @utility
+    def __init__(self, environ: dict[str, str]) -> None:
+        self.environ = environ
+
+    ## @brief The parse's value of one variable.
+    ## @param name The variable.
+    ## @param default The value when unset.
+    ## @return The value.
+    ## @version 1
+    ## @utility
+    def getenv(self, name: str, default: str | None = None) -> str | None:
+        """@brief getenv. @return Value."""
+        return self.environ.get(name, default)
+
+    ## @brief Everything else, from the real `os`.
+    ## @param name The attribute.
+    ## @return It.
+    ## @version 1
+    ## @utility
+    def __getattr__(self, name: str) -> Any:
+        """@brief Delegate. @return Attribute."""
+        return getattr(os, name)
+
+
+## @brief `os.path.expandvars` against the parse's environment: `$NAME` and `${NAME}`, unknown
+##        names left as written, as the original does.
+## @param environ The minimal mapping.
+## @param text The string.
+## @return The expanded string.
+## @version 1
+## @utility
+def _expand(environ: dict[str, str], text: str) -> str:
+    """@brief expandvars. @return Text."""
+    return re.sub(
+        r"\$(\w+|\{[^}]*\})",
+        lambda m: environ.get(m.group(1).strip("{}"), m.group(0)),
+        text,
+    )
+
+
 ## @brief Run a kconfiglib parse in a minimal environment, collecting its refusals.
 ## @param root Absolute repo root kconfiglib resolves `source` paths against.
 ## @return A context manager yielding the list refused shell commands accumulate into.
-## @version 1
+## v2: kconfiglib's own environment view, the process untouched (2.9, #93 X9)
+## @version 2
 ## @req REQ-DDB-PIPE-014
 @contextlib.contextmanager
 def parse_environment(root: Path) -> Iterator[list[str]]:
@@ -118,30 +175,35 @@ def parse_environment(root: Path) -> Iterator[list[str]]:
     is correct only if the set of keys we touch never grows, and the point of this function is
     that it touches ALL of them.
 
-    THREAD SAFETY, STATED PLAINLY: `os.environ` is process-wide, so two concurrent parses on
-    two threads would see each other's environment. kconfiglib offers no other route, and the
-    build lock the MCP server holds is per-target, so this is a real (if narrow) constraint
-    rather than a solved problem — recorded here because a reader will otherwise assume the
-    `threading.local` above covers it. It does not; it covers only the refusal record.
+    THREAD SAFETY (2.9): the process's `os.environ` is never changed; kconfiglib's own module
+    globals carry the minimal environment, and `_PARSE_LOCK` serialises parses, because those
+    globals are shared by every thread that imports kconfiglib.
 
     @brief Install the minimal parse environment, yielding the refusal record.
     @return The list of refused shell commands.
     @version 1
     """
-    saved = dict(os.environ)
+    import kconfiglib
+
     refusals: list[str] = []
-    _state.refusals = refusals
-    minimal = {name: saved[name] for name in _INHERITED if name in saved}
+    minimal = {name: os.environ[name] for name in _INHERITED if name in os.environ}
     minimal["srctree"] = str(root)
     minimal["KCONFIG_FUNCTIONS"] = _FUNCTIONS_MODULE
-    try:
-        os.environ.clear()
-        os.environ.update(minimal)
-        yield refusals
-    finally:
-        os.environ.clear()
-        os.environ.update(saved)
-        _state.refusals = None
+    ## 2.9 (#93 X9): KCONFIGLIB'S OWN VIEW, NOT THE PROCESS'S. This used to clear and refill
+    ## `os.environ` for the parse, so any other thread of the shared daemon that started a
+    ## subprocess in that window got the parse's minimal environment. kconfiglib reads the
+    ## environment through its module globals `os` (getenv, environ) and `expandvars`; those are
+    ## swapped for the parse, under a lock that serialises parses, and the process is untouched.
+    with _PARSE_LOCK:
+        real_os, real_expand = kconfiglib.os, kconfiglib.expandvars
+        kconfiglib.os = _EnvironmentView(minimal)
+        kconfiglib.expandvars = functools.partial(_expand, minimal)
+        _state.refusals = refusals
+        try:
+            yield refusals
+        finally:
+            kconfiglib.os, kconfiglib.expandvars = real_os, real_expand
+            _state.refusals = None
         if refusals:
             logger.warning(
                 "kconfig: refused %d `$(shell,…)` expansion(s) while parsing under %s — a "

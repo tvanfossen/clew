@@ -61,3 +61,53 @@ def test_a_non_ascii_token_is_refused_not_crashed(tmp_path: Path) -> None:
         assert status == 403
     finally:
         hub.stop()
+
+
+def test_a_database_under_a_path_with_uri_characters_opens_read_only(tmp_path: Path) -> None:
+    """#93 I8 (2.9): `f"file:{path}?mode=ro"` let `?`, `#` or `%` in a path change the parsed
+    URI; `ro_uri` quotes the path.
+
+    @brief A `?#%` path opens through ro_uri and not through the old spelling.
+    """
+    import sqlite3
+
+    import pytest
+
+    from clew._common import ro_uri
+
+    folder = tmp_path / "a?b#c%d"
+    folder.mkdir()
+    db = folder / "clew.db"
+    sqlite3.connect(db).execute("CREATE TABLE t (x)").connection.commit()
+    conn = sqlite3.connect(ro_uri(db), uri=True)
+    assert conn.execute("SELECT count(*) FROM t").fetchone() == (0,)
+    conn.close()
+    with pytest.raises(sqlite3.OperationalError):
+        sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT count(*) FROM t")
+
+
+def test_every_git_argv_subprocess_passes_the_git_environment() -> None:
+    """#93 X9 (2.9): `git_argv` disarms the tree's config, and `git_env` drops the overrides a hook
+    EXPORTS (GIT_DIR above all). `requirements.git_text` and three wiki build calls passed no
+    `env=`, so an inherited GIT_DIR repointed them. Every `subprocess` call whose argv is
+    `git_argv(...)` now passes `env=`.
+
+    @brief No git_argv subprocess without env=.
+    """
+    import ast
+
+    package = Path(__file__).resolve().parents[1] / "clew"
+    missing = []
+    for path in sorted(package.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and node.args):
+                continue
+            first = node.args[0]
+            if (
+                isinstance(first, ast.Call)
+                and isinstance(first.func, ast.Name)
+                and first.func.id in ("git_argv", "git_network_argv")
+                and not any(k.arg == "env" for k in node.keywords)
+            ):
+                missing.append(f"{path.relative_to(package.parent)}:{node.lineno}")
+    assert missing == [], missing

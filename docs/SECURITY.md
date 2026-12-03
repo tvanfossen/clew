@@ -37,7 +37,8 @@ bug worth reporting:
   the repository's local and worktree config for them and blanks each one, and diff-family
   commands carry `--no-textconv`. A driver the operator configures globally (git-lfs) is left
   alone. A `Kconfig` is parsed in
-  a minimal environment where `$(shell,…)` is refused and recorded rather than executed.
+  a minimal environment (kconfiglib's own view since 2.9; the process's is untouched) where
+  `$(shell,…)` is refused and recorded rather than executed.
   ONE EXCEPTION (2.5, owner Q/A 2026-12-01): a shared host's `clew host add` / `clew host fetch`
   leave `core.sshCommand` and `credential.helper` to the operator's own config, so ssh and private
   https remotes authenticate (`gitenv.git_network_argv`). Every other key on the disarmed list
@@ -337,3 +338,9 @@ it was fixed. Fixes land RED-first, one class per commit.
   local token file was then a network credential with every tool. A host daemon now has a second
   loopback listener for the machine's own sessions, the only one that takes the local token; the
   forwarded port and the unix socket take host tokens alone.
+- **The last info-level items.**
+  - A Kconfig parse no longer swaps the whole process's environment, so no other thread of the
+    shared daemon can start a subprocess with the parse's minimal one.
+  - Every git call built through `git_argv` also passes `git_env` (five did not), pinned by a test.
+  - Read-only database URIs quote their path.
+  - The SBOM script's subprocesses are bounded.

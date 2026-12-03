@@ -45,6 +45,8 @@ rows that were never written. Where a stamped value does have a column to agree 
 
 from __future__ import annotations
 
+from ._common import ro_uri
+
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -197,7 +199,8 @@ def accessor_corpus_size(conn: sqlite3.Connection) -> int:
 ## @param wrappers Second patterns document merged over the first (the dispatch manifest's wrappers).
 ## @param event_tags Declared event vocabulary REPLACING the built-in verbs, or None.
 ## @return The diagnostics for this build.
-## @version 1
+## v2: read-only URI quoted (2.9, #93 I8)
+## @version 2
 ## @req REQ-DDB-CONFIG-007
 def collect(
     db_path: Path | str,
@@ -225,7 +228,7 @@ def collect(
     @version 1
     """
     writers, readers, _aliases = resolve_shared_key_patterns(patterns_path, wrappers)
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(ro_uri(db_path), uri=True)
     try:
         families = detect_undeclared_accessor_families(conn, [*writers, *readers])
         examined = accessor_corpus_size(conn)

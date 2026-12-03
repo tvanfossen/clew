@@ -1163,7 +1163,8 @@ def _link(template: str, commit: str, rel: str, line: int) -> str:
 ## @brief The repository's HEAD commit, or "HEAD" when it cannot be read.
 ## @param repo_root The repository.
 ## @return The full sha.
-## @version 1
+## v2: git_env passed (2.9, #93 X9)
+## @version 2
 ## @utility
 def _commit(repo_root: Path) -> str:
     """FULL IDS, through the hardened git environment (#67: commit-correct links).
@@ -1171,12 +1172,13 @@ def _commit(repo_root: Path) -> str:
     @brief Read HEAD.
     @return Sha.
     """
-    from ..gitenv import git_argv
+    from ..gitenv import git_argv, git_env
 
     try:
         out = subprocess.run(
             git_argv("rev-parse", "HEAD"),
             cwd=repo_root,
+            env=git_env(),
             capture_output=True,
             text=True,
             check=False,
@@ -1192,7 +1194,8 @@ def _commit(repo_root: Path) -> str:
 ## @param commit The commit.
 ## @return True when a remote branch contains it, False when there are remotes and none does,
 ## None when it cannot be known (no git, no remote, an unknown commit).
-## @version 1
+## v2: git_env passed (2.9, #93 X9)
+## @version 2
 ## @req REQ-DDB-WIKI-025
 def commit_published(repo_root: Path, commit: str) -> bool | None:
     """OWNER 2026-11-15: "GH link broken (local unpushed commits)" — a permalink to a commit no
@@ -1201,19 +1204,25 @@ def commit_published(repo_root: Path, commit: str) -> bool | None:
     @brief Published?
     @return Tri-state.
     """
-    from ..gitenv import git_argv
+    from ..gitenv import git_argv, git_env
 
     if not commit or commit == "HEAD":
         return None
     try:
         remotes = subprocess.run(
-            git_argv("remote"), cwd=repo_root, capture_output=True, text=True, timeout=30
+            git_argv("remote"),
+            cwd=repo_root,
+            env=git_env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
         if remotes.returncode != 0 or not remotes.stdout.strip():
             return None
         found = subprocess.run(
             git_argv("branch", "-r", "--contains", commit),
             cwd=repo_root,
+            env=git_env(),
             capture_output=True,
             text=True,
             timeout=30,

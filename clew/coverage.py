@@ -68,6 +68,8 @@ says whether it can be READ.
 
 from __future__ import annotations
 
+from ._common import ro_uri
+
 import logging
 import sqlite3
 from dataclasses import dataclass
@@ -521,7 +523,8 @@ def _is_documentation(name: str) -> bool:
 ## @param repo_root Working tree the indexed paths are relative to.
 ## @return IndexCoverage; an all-zero measurement when the index cannot be read.
 ## v4 (1.3.4): takes the index cache; line counts are memoized per file content.
-## @version 4
+## v5: read-only URI quoted (2.9, #93 I8)
+## @version 5
 ## @req REQ-DDB-INDEX-003
 def measure_index_coverage(
     db_path: Path, repo_root: Path, cache: IndexCache | None = None
@@ -543,7 +546,7 @@ def measure_index_coverage(
     @version 3
     """
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(db_path), uri=True)
     except sqlite3.Error:
         return IndexCoverage(0, 0, 0, ())
     try:

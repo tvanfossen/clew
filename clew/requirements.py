@@ -1430,7 +1430,8 @@ _URLISH = re.compile(r"^[a-z][a-z0-9+.-]*://|^[\w.-]+@[\w.-]+:", re.I)
 ## @param cwd The checkout.
 ## @param args Git arguments.
 ## @return stdout, or None when git failed.
-## @version 1
+## v2: git_env passed (2.9, #93 X9)
+## @version 2
 ## @req REQ-DDB-GUARD-027
 def git_text(cwd: Path, *args: str) -> str | None:
     """THE HARDENED ENVIRONMENT (`gitenv.git_argv`): a checkout's own config is data, never code.
@@ -1440,11 +1441,17 @@ def git_text(cwd: Path, *args: str) -> str | None:
     """
     import subprocess
 
-    from .gitenv import git_argv
+    from .gitenv import git_argv, git_env
 
     try:
         out = subprocess.run(
-            git_argv(*args), cwd=cwd, capture_output=True, text=True, check=False, timeout=30
+            git_argv(*args),
+            cwd=cwd,
+            env=git_env(),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None

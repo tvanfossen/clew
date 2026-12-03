@@ -23,6 +23,8 @@ which is the comment's whole job.
 
 from __future__ import annotations
 
+from ._common import ro_uri
+
 import sqlite3
 from pathlib import Path
 
@@ -582,7 +584,8 @@ def _filesystem_problem(path: Path) -> str:
 ## @brief Why an existing file is not a readable index, once opened.
 ## @param path A path already known to be a non-empty file.
 ## @return Reason string, empty when the file is a database holding the sentinel table.
-## @version 1
+## v2: read-only URI quoted (2.9, #93 I8)
+## @version 2
 ## @utility
 def _sqlite_problem(path: Path) -> str:
     """Opened READ-ONLY via a `file:` URI on purpose: the whole point of this
@@ -594,7 +597,7 @@ def _sqlite_problem(path: Path) -> str:
     @version 1
     """
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(path), uri=True)
     except sqlite3.Error as exc:
         return f"{path} cannot be opened as a database ({exc})"
     try:

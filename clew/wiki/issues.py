@@ -65,7 +65,8 @@ def target_from_remote(url: str) -> Target | None:
 ## @param enabled False when issue links are switched off.
 ## @param repo_root The repository.
 ## @return The target or None.
-## @version 1
+## v2: git_env passed (2.9, #93 X9)
+## @version 2
 ## @req REQ-DDB-WIKI-022
 def resolve_target(declared: Target | None, enabled: bool, repo_root: Path) -> Target | None:
     """THROUGH THE HARDENED GIT ENVIRONMENT, like every git call: the repository's own config
@@ -74,7 +75,7 @@ def resolve_target(declared: Target | None, enabled: bool, repo_root: Path) -> T
     @brief Resolve the tracker.
     @return Target or None.
     """
-    from ..gitenv import git_argv
+    from ..gitenv import git_argv, git_env
 
     if not enabled or declared:
         return declared if enabled else None
@@ -82,6 +83,7 @@ def resolve_target(declared: Target | None, enabled: bool, repo_root: Path) -> T
         out = subprocess.run(
             git_argv("config", "--get", "remote.origin.url"),
             cwd=repo_root,
+            env=git_env(),
             capture_output=True,
             text=True,
             check=False,

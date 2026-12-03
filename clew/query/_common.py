@@ -27,6 +27,8 @@ and "which function did you mean" cannot answer differently.
 
 from __future__ import annotations
 
+from .._common import ro_uri
+
 import contextlib
 import html
 import re
@@ -138,7 +140,8 @@ def has_columns(conn: sqlite3.Connection, table: str, *cols: str) -> bool:
 ## @param db Path to a clew.db, which need not exist or hold any table.
 ## @param prefix Section name (`scope`, `coverage`, `refresh`), without the dot.
 ## @return Mapping of unprefixed key to value; {} when absent or unreadable.
-## @version 1
+## v2: read-only URI quoted (2.9, #93 I8)
+## @version 2
 ## @req REQ-DDB-MCP-001
 def meta_section(db: str | Path, prefix: str) -> dict[str, str]:
     """ONE reader for every `build_meta` section, and it lives HERE rather than in
@@ -164,7 +167,7 @@ def meta_section(db: str | Path, prefix: str) -> dict[str, str]:
     @version 1
     """
     try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(db), uri=True)
     except sqlite3.Error:
         return {}
     try:

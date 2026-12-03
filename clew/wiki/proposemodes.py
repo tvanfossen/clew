@@ -21,6 +21,8 @@ CHOOSES A MODE: clew makes no model call, and an unreviewed draft changes no fil
 
 from __future__ import annotations
 
+from .._common import ro_uri
+
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -37,11 +39,12 @@ _COMMENT = {".py": "#", ".sh": "#", ".cmake": "#"}
 ## @param repo_root The repository.
 ## @param files Repo-relative test files to limit the draft to, or None for all.
 ## @return Entries in file and line order; empty when no requirement declares a mode.
-## @version 1
+## v2: read-only URI quoted (2.9, #93 I8)
+## @version 2
 ## @req REQ-DDB-WIKI-043
 def proposals(db: Path, repo_root: Path, files: list[str] | None = None) -> list[dict[str, Any]]:
     """@brief Draft. @return Entries."""
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn = sqlite3.connect(ro_uri(db), uri=True)
     try:
         tests = _covering_tests(conn)
         meanings = dict(conn.execute("SELECT mode_id, meaning FROM failure_modes"))

@@ -26,6 +26,8 @@ tree reaches. A repository already read at its pin is not read again, so a cycle
 
 from __future__ import annotations
 
+from .._common import ro_uri
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -284,7 +286,8 @@ def _tagged(db: Path | None) -> set[str]:
 ## @param db The index, or None.
 ## @param sql The query.
 ## @return Rows.
-## @version 1
+## v2: read-only URI quoted (2.9, #93 I8)
+## @version 2
 ## @utility
 def _rows(db: Path | None, sql: str) -> list[tuple]:
     """ABSENT IS NOT AN ERROR here: an index without the table simply contributes no ids.
@@ -297,7 +300,7 @@ def _rows(db: Path | None, sql: str) -> list[tuple]:
     if db is None or not Path(db).is_file():
         return []
     try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(db), uri=True)
         try:
             return conn.execute(sql).fetchall()
         finally:

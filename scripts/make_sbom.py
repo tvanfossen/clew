@@ -22,6 +22,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+## 2.9 (#93 S8): every subprocess here is bounded, as clew's own are (10 minutes: a cold pip
+## install of clew and its dependencies into a scratch venv).
+_TIMEOUT = 600
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "bom.cdx.json"
 
@@ -40,11 +43,14 @@ def main() -> int:
         env = Path(scratch) / "venv"
         ## WITHOUT PIP, installed into from this interpreter's pip (`--python`), so pip itself —
         ## which clew does not ship — is not read as a component.
-        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(env)], check=True)
+        subprocess.run(
+            [sys.executable, "-m", "venv", "--without-pip", str(env)], check=True, timeout=_TIMEOUT
+        )
         py = env / "bin" / "python"
         subprocess.run(
             [sys.executable, "-m", "pip", "--python", str(py), "install", "-q", str(ROOT)],
             check=True,
+            timeout=_TIMEOUT,
         )
         subprocess.run(
             [
@@ -60,6 +66,7 @@ def main() -> int:
                 str(py),
             ],
             check=True,
+            timeout=_TIMEOUT,
         )
     ## ENDS IN A NEWLINE, as the gate's end-of-file-fixer requires; the tool writes none.
     text = OUT.read_text(encoding="utf-8")

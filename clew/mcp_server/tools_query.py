@@ -19,6 +19,8 @@ process per repository — was a workaround for.
 
 from __future__ import annotations
 
+from .._common import ro_uri
+
 import json
 import logging
 import re
@@ -2313,7 +2315,8 @@ CORPORA: dict[str, Callable[[QueryTools, str, int, str | None, str | None], dict
 ## @param db The index.
 ## @return {"commit": sha, "dirty": bool}, or None when the index records none (built before 2.5,
 ##         or not from a git checkout): absent, never empty.
-## @version 1
+## v2: read-only URI quoted (2.9, #93 I8)
+## @version 2
 ## @req REQ-DDB-MCP-001
 def revision_of(db: Path | str) -> dict[str, object] | None:
     """A SERVER-SIDE INDEX SEES ONLY WHAT WAS THERE WHEN IT WAS BUILT, so a reply says which commit
@@ -2326,7 +2329,7 @@ def revision_of(db: Path | str) -> dict[str, object] | None:
     import sqlite3
 
     try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(db), uri=True)
         try:
             rows = dict(
                 conn.execute("SELECT key, value FROM build_meta WHERE key LIKE 'revision.%'")

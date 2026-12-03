@@ -18,6 +18,8 @@ its mtime is recent. Age (mtime) drives the cull policy.
 
 from __future__ import annotations
 
+from .._common import ro_uri
+
 import string
 import functools
 import hashlib
@@ -896,7 +898,8 @@ class TargetRegistry:
 ## @param db Path to the built database.
 ## @param repo_root Working tree the indexed paths are relative to.
 ## @return (number of files newer than the db, the newest such path or None).
-## @version 3
+## v4: read-only URI quoted (2.9, #93 I8)
+## @version 4
 ## @utility
 def _source_drift(db: Path, repo_root: Path) -> tuple[int, str | None]:
     """Stat every indexed source file against the database's own mtime.
@@ -918,7 +921,7 @@ def _source_drift(db: Path, repo_root: Path) -> tuple[int, str | None]:
     """
     try:
         db_mtime = db.stat().st_mtime
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(db), uri=True)
     except (OSError, sqlite3.Error):
         return 0, None
     try:
