@@ -322,3 +322,7 @@ it was fixed. Fixes land RED-first, one class per commit.
   `max_neighbors` are clamped (100, 480, 100); the token file is parsed once per change rather
   than per request; the unix socket is created 0660 rather than chmod-ed after bind. The git-keys
   promise above now says exactly which keys it covers.
+- **Another repository could be listed as a sub-index of this one** (low). A second repository
+  registered from a directory named `<this slug>.<x>` matched this one's sub-index prefix, and
+  `sub_index=` answered from its database. A directory that is another repository's registered
+  target is now never a sub-index; an unrecorded database built for this repository still is.

@@ -148,7 +148,8 @@ class RepoIndexes:
 ## @param registry The target registry, whose home is also where databases live.
 ## @param repo_path The repository root, already resolved.
 ## @return The repository's indexes.
-## @version 1
+## v2: another registered repository's target is never a sub-index (2.9, #93 I7)
+## @version 2
 ## @req REQ-DDB-MCP-001
 def repo_indexes(registry: TargetRegistry, repo_path: str) -> RepoIndexes:
     """REGISTERED NAMES WIN OVER DIRECTORY SUFFIXES. `_safe_index_name` truncates at 48
@@ -164,10 +165,20 @@ def repo_indexes(registry: TargetRegistry, repo_path: str) -> RepoIndexes:
     records = [t for t in registry.targets() if t.repo_path == whole.repo_path]
     by_slug = {t.slug: t for t in records if t.name is not None}
     prefix = f"{whole.slug}."
+    ## 2.9 (#93 I7): a directory that IS ANOTHER REPOSITORY'S registered target is never this
+    ## one's sub-index. A second repository in a directory named `<repo>-<sha6>.first-party` has a
+    ## slug that starts with this one's, and was listed (`sub_index=` then answered from the other
+    ## repository's database). An unrecorded database built for this repository still counts,
+    ## as this function's docstring has always promised.
+    foreign = {t.slug for t in registry.targets() if t.repo_path != whole.repo_path}
     targets_dir = registry.home / "targets"
     if targets_dir.is_dir():
         for child in sorted(targets_dir.iterdir()):
-            if child.name.startswith(prefix) and child.name not in by_slug:
+            if (
+                child.name.startswith(prefix)
+                and child.name not in by_slug
+                and child.name not in foreign
+            ):
                 if (child / DB_NAME).is_file():
                     by_slug[child.name] = target_for(
                         whole.repo_path, registry.home, child.name[len(prefix) :]
