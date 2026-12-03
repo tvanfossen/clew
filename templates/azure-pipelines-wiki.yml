@@ -4,8 +4,9 @@
 # Builds the repository's wiki as Azure DevOps-flavoured Markdown (Mermaid diagrams in
 # ::: mermaid blocks, page order in .order) and pushes it to a code wiki: a Git repository the
 # project publishes as a wiki. The job's own token authenticates the push through an extra
-# HTTP header, so it never appears in a URL or the log. The build service account needs
-# Contribute on the wiki repository.
+# HTTP header passed in git's environment, so it never appears in a URL, the log or a process's
+# arguments. The build service account needs Contribute on the wiki repository. The publish step
+# is skipped for pull-request builds (2.9): the build runs the repository's code.
 #
 # Use from a pipeline:
 #   steps:
@@ -36,10 +37,10 @@ steps:
       set -euo pipefail
       sudo apt-get update -q
       sudo apt-get install -y -q --no-install-recommends doxygen
-      python -m pip install --quiet "clew-trace[wiki]==${{ parameters.clewVersion }}"
+      python -m pip install --quiet "clew-trace[wiki]==$CLEW_VERSION"
       clew --repo-root "$(Build.SourcesDirectory)"
       audience=()
-      if [ -n "${{ parameters.audience }}" ]; then audience=(--audience "${{ parameters.audience }}"); fi
+      if [ -n "$CLEW_AUDIENCE" ]; then audience=(--audience "$CLEW_AUDIENCE"); fi
       ## 2.1 (#72 item 12): the evidence summary on the run's summary tab, where the pinned
       ## release has `--summary`.
       summary=()
@@ -52,12 +53,28 @@ steps:
         echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/clew-summary.md"
       fi
     displayName: Build the clew wiki (Markdown, ADO flavour)
+    ## 2.9 (clew#93 S8): parameters reach the script as environment, never pasted into its text.
+    env:
+      CLEW_VERSION: ${{ parameters.clewVersion }}
+      CLEW_AUDIENCE: ${{ parameters.audience }}
+  ## 2.9 (clew#93 S4): THE BUILD ABOVE RUNS THE REPOSITORY'S CODE (cargo build.rs, the Doxyfile,
+  ## its own Sphinx extensions), and this step pushes with the job's token in the same job. So:
+  ## - it never runs for a pull-request build, whose code is the PR author's;
+  ## - git ignores any global or system config and hooks a build step may have planted;
+  ## - the token reaches git through GIT_CONFIG_* environment variables, never argv, where `ps`
+  ##   would show it on a self-hosted agent.
   - script: |
       set -euo pipefail
-      auth="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN"
-      git -c http.extraheader="$auth" clone --quiet --branch "${{ parameters.wikiBranch }}" \
-        "${{ parameters.wikiRepository }}" "$(Agent.TempDirectory)/wiki-repo"
-      target="$(Agent.TempDirectory)/wiki-repo${{ parameters.wikiPath }}"
+      case "$WIKI_PATH" in
+        *..*) echo "##vso[task.logissue type=error]wikiPath must not contain '..': $WIKI_PATH"; exit 1 ;;
+      esac
+      export GIT_CONFIG_COUNT=2
+      export GIT_CONFIG_KEY_0=http.extraheader
+      export GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN"
+      export GIT_CONFIG_KEY_1=core.hooksPath
+      export GIT_CONFIG_VALUE_1=/dev/null
+      git clone --quiet --branch "$WIKI_BRANCH" "$WIKI_REPOSITORY" "$(Agent.TempDirectory)/wiki-repo"
+      target="$(Agent.TempDirectory)/wiki-repo$WIKI_PATH"
       mkdir -p "$target"
       cp -R "$(Agent.TempDirectory)/clew-wiki/." "$target"
       cd "$(Agent.TempDirectory)/wiki-repo"
@@ -65,7 +82,13 @@ steps:
       if git diff --cached --quiet; then echo "wiki unchanged"; exit 0; fi
       git -c user.name="clew wiki" -c user.email="clew-wiki@users.noreply.dev.azure.com" \
         commit --quiet -m "clew wiki: $(Build.SourceVersion)"
-      git -c http.extraheader="$auth" push --quiet origin "${{ parameters.wikiBranch }}"
+      git push --quiet origin "$WIKI_BRANCH"
     displayName: Publish to the code wiki
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_NOSYSTEM: "1"
+      WIKI_REPOSITORY: ${{ parameters.wikiRepository }}
+      WIKI_BRANCH: ${{ parameters.wikiBranch }}
+      WIKI_PATH: ${{ parameters.wikiPath }}

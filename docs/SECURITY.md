@@ -286,3 +286,8 @@ it was fixed. Fixes land RED-first, one class per commit.
   identity; the publishing job only downloads the built files and runs the pinned publish
   action. The release gate also counted a fork pull request's CI run from a branch named
   `main`; it now counts only push runs of this repository (low).
+- **The Azure wiki template pushed with the job token after running the repository's code**
+  (medium for pipelines that build pull requests). The publish step is now skipped for
+  pull-request builds. Git ignores global and system config and hooks a build step may have
+  planted, and receives the token through its environment rather than its arguments.
+  Parameters reach the scripts as environment variables, and `wikiPath` refuses `..`.
