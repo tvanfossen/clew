@@ -389,7 +389,8 @@ class _HubHandler(BaseHTTPRequestHandler):
 
     ## @brief Accept a comment from a served page (2.1).
     ## @return None.
-    ## @version 1
+    ## v2: trace is a JSON POST; a GET is refused (2.9, #93 I2)
+    ## @version 2
     ## @req REQ-DDB-WIKI-054
     def do_POST(self) -> None:  # noqa: N802 — the http.server spelling
         """THE SAME DOOR AS EVERY PAGE, plus what a write needs: the session cookie (a POST never
@@ -404,12 +405,16 @@ class _HubHandler(BaseHTTPRequestHandler):
         if refusal is not None:
             self._json(refusal[0], {"error": refusal[1]})
             return
-        slug = unquote(urlsplit(self.path).path)[len("/api/") : -len("/comment")]
-        self._comment(slug)
+        path = unquote(urlsplit(self.path).path)
+        if path.endswith("/trace"):
+            self._trace(path[len("/api/") : -len("/trace")])
+            return
+        self._comment(path[len("/api/") : -len("/comment")])
 
     ## @brief Why a POST is refused, or None when it may be read.
     ## @return (status, reason), or None.
-    ## @version 1
+    ## v2: trace is a JSON POST; a GET is refused (2.9, #93 I2)
+    ## @version 2
     ## @utility
     def _post_refusal(self) -> tuple[int, str] | None:
         """@brief POST checks. @return Refusal or None."""
@@ -422,7 +427,11 @@ class _HubHandler(BaseHTTPRequestHandler):
                 "needs the session",
             ),
             (origin is not None and origin != _own_origin(self.owner), 403, "foreign origin"),
-            (not (path.startswith("/api/") and path.endswith("/comment")), 404, "not found"),
+            (
+                not (path.startswith("/api/") and path.endswith(("/comment", "/trace"))),
+                404,
+                "not found",
+            ),
             (
                 not (self.headers.get("Content-Type") or "").startswith("application/json"),
                 415,
@@ -463,6 +472,36 @@ class _HubHandler(BaseHTTPRequestHandler):
         if "channel" in routes and self.owner.on_comment is not None:
             self.owner.on_comment(target.slug, stored)
         self._json(201, {"id": stored["id"], "status": stored["status"]})
+
+    ## @brief Run one test traced, from a JSON POST (2.9, #93 I2).
+    ## @param slug The target.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    def _trace(self, slug: str) -> None:
+        """RUNNING A TEST EXECUTES THE REPOSITORY'S CODE: refused (403) unless `CLEW_WIKI_RUN=1`.
+        The node id is validated by `trace_test` before anything runs.
+
+        @brief Trace.
+        @return None.
+        """
+        if os.environ.get(RUN_ENV) != "1":
+            self._json(403, {"error": f"running tests is off: set {RUN_ENV}=1"})
+            return
+        target = self.owner.find(slug)
+        if target is None or not Path(target.db_path).is_file():
+            self._json(404, {"error": f"no built index for {slug!r}"})
+            return
+        try:
+            body = json.loads(self.rfile.read(_length(self.headers)) or b"{}")
+            test = body.get("test") if isinstance(body, dict) else None
+            if not isinstance(test, str) or not test:
+                raise ValueError('send JSON {"test": "<file>::<test>"}')
+            reply = _traced(target, test)
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            self._json(400, {"error": str(exc)})
+            return
+        self._json(200, reply)
 
     ## @brief The session cookie's value, or "".
     ## @return The value.
@@ -516,7 +555,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @param query The query parameters.
     ## @return None.
     ## v2: `trace` — a traced test run with its overlay, opt-in (round 3, P4b).
-    ## @version 2
+    ## v3: trace is a JSON POST; a GET is refused (2.9, #93 I2)
+    ## @version 3
     ## @utility
     def _api(self, rest: str, query: dict[str, list[str]]) -> None:
         """`dossier?subject=&qualified=`, `search?text=&corpus=`, and `trace?test=<node id>` —
@@ -546,11 +586,13 @@ class _HubHandler(BaseHTTPRequestHandler):
                 reply = export_search(
                     target.db_path, arg["text"], corpus=arg.get("corpus", "symbols")
                 )
-            elif verb == "trace" and arg.get("test"):
-                if os.environ.get(RUN_ENV) != "1":
-                    self._json(403, {"error": f"running tests is off: set {RUN_ENV}=1"})
-                    return
-                reply = _traced(target, arg["test"])
+            elif verb == "trace":
+                ## 2.9 (#93 I2): a run is a side effect, so never a GET, which any page on any
+                ## 127.0.0.1 port can fire blind. POST it as JSON, behind the comment checks.
+                self._json(
+                    405, {"error": 'trace is POST-only: send JSON {"test": "<file>::<test>"}'}
+                )
+                return
             else:
                 self._json(400, {"error": "use dossier?subject=… or search?text=…"})
                 return
@@ -784,7 +826,8 @@ _LIVE_JS = """(function () {
     block.insertBefore(panel, block.firstChild); block.insertBefore(run, block.firstChild);
     run.onclick = function () {
       run.disabled = true; panel.hidden = false; panel.textContent = 'Running…';
-      fetch('/api/' + slug + '/trace?test=' + encodeURIComponent(block.getAttribute('data-test-node')))
+      fetch('/api/' + slug + '/trace', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ test: block.getAttribute('data-test-node') }) })
         .then(function (r) { return r.json().then(function (j) { return [r.status, j]; }); })
         .then(function (sj) {
           run.disabled = false;

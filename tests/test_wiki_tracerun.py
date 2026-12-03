@@ -187,9 +187,25 @@ def test_the_hub_runs_a_test_only_when_running_is_switched_on(
     )
     hub = WikiHub(home, builder=lambda t, out: out)
     hub.start()
-    url = f"http://127.0.0.1:{hub.port}/api/{target.slug}/trace?test=tests/test_m.py::test_load"
-    request = urllib.request.Request(url, headers={"Cookie": f"clew_wiki={hub.token}"})
+    ## SPEC CHANGED (2.9, clew#93 I2): the trace runs by a JSON POST, never a GET. A GET is a
+    ## side effect any page on any 127.0.0.1 port could fire blind (the cookie is SameSite=Strict,
+    ## and every port of 127.0.0.1 is the same site), so it is refused with 405.
+    base = f"http://127.0.0.1:{hub.port}/api/{target.slug}/trace"
+    cookie = {"Cookie": f"clew_wiki={hub.token}"}
+    request = urllib.request.Request(
+        base,
+        data=json.dumps({"test": "tests/test_m.py::test_load"}).encode(),
+        headers={**cookie, "Content-Type": "application/json"},
+        method="POST",
+    )
     try:
+        monkeypatch.setenv("CLEW_WIKI_RUN", "1")
+        with pytest.raises(urllib.error.HTTPError) as as_get:
+            urllib.request.urlopen(
+                urllib.request.Request(base + "?test=tests/test_m.py::test_load", headers=cookie),
+                timeout=30,
+            )
+        assert as_get.value.code == 405
         monkeypatch.delenv("CLEW_WIKI_RUN", raising=False)
         with pytest.raises(urllib.error.HTTPError) as refused:
             urllib.request.urlopen(request, timeout=30)
@@ -215,9 +231,9 @@ def test_a_test_flow_page_names_its_test_and_the_live_script_can_run_it() -> Non
         == "tests/test_m.py::test_load"
     )
     assert test_node(FlowSpec(entry="load", file="src/m.py", role="product")) == ""
-    assert (
-        "data-test-node" in _LIVE_JS and "obs-confirmed" in _LIVE_JS and "/trace?test=" in _LIVE_JS
-    )
+    assert "data-test-node" in _LIVE_JS and "obs-confirmed" in _LIVE_JS and "/trace'" in _LIVE_JS
+    ## SPEC CHANGED (2.9, clew#93 I2): the live script POSTs the node id as JSON.
+    assert "method: 'POST'" in _LIVE_JS and "/trace?test=" not in _LIVE_JS
 
 
 def test_a_run_uses_the_repositorys_own_interpreter(tmp_path: Path) -> None:

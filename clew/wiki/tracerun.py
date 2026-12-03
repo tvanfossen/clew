@@ -42,6 +42,36 @@ _VENVS = (
 )
 
 
+## @brief Refuse a node id that is not a test file inside the repository.
+## @param root The repository root (resolved).
+## @param nodeid The pytest node id.
+## @return None; raises ValueError naming why.
+## @version 1
+## @req REQ-DDB-WIKI-035
+def _checked_nodeid(root: Path, nodeid: str) -> None:
+    """2.9 (#93 I2): the hub's trace endpoint handed its `test=` value to pytest as an argument, so
+    `--basetemp=<dir>` deleted that directory and any option could be injected. A node id is
+    `<file>[::<name>...]`. The file part must not start with `-`, and must name an existing file
+    that resolves inside the repository.
+
+    @brief Validate a node id.
+    @return None.
+    """
+    file_part = nodeid.split("::", 1)[0]
+    target = (root / file_part).resolve() if file_part else root
+    why = (
+        "is empty"
+        if not file_part
+        else "starts with '-' (a pytest option, not a test)"
+        if file_part.startswith("-")
+        else "is not a file inside the repository"
+        if not (target.is_relative_to(root) and target.is_file())
+        else ""
+    )
+    if why:
+        raise ValueError(f"trace: node id {nodeid!r} {why}; expected <file>::<test>")
+
+
 ## @brief Run one test under the tracer, in a subprocess.
 ## @param repo_root The repository (the run's working directory and the traced tree).
 ## @param nodeid The pytest node id, e.g. `tests/test_m.py::test_load`.
@@ -49,7 +79,8 @@ _VENVS = (
 ## v2: the repository's own interpreter; the plugin as a standalone file (the packaging gate
 ## found the first cut importing pytest into clew and running with clew's interpreter).
 ## v3: interpreter and timeout from the repository's wiki: section (2.0.0, R5-CFG C5/W6)
-## @version 3
+## v4: the node id is validated and passed after -- (2.9, #93 I2)
+## @version 4
 ## @req REQ-DDB-WIKI-035
 def trace_test(repo_root: Path, nodeid: str) -> dict[str, Any]:
     """THE REPOSITORY'S OWN PYTEST CONFIG STILL APPLIES, except what would hide the run: a
@@ -62,6 +93,7 @@ def trace_test(repo_root: Path, nodeid: str) -> dict[str, Any]:
     @return The run.
     """
     root = Path(repo_root).resolve()
+    _checked_nodeid(root, nodeid)
     ## R5-CFG C5/W6 (2.0.0): the repository states its interpreter and timeout (`wiki.trace_python`,
     ## `wiki.trace_timeout`); an invalid section falls back to the defaults, said by `wiki check`.
     from .config import load_wiki_config
@@ -81,7 +113,6 @@ def trace_test(repo_root: Path, nodeid: str) -> dict[str, Any]:
             str(interpreter_for(root, config.trace_python)),
             "-m",
             "pytest",
-            nodeid,
             "-q",
             "-p",
             "no:cacheprovider",
@@ -89,6 +120,10 @@ def trace_test(repo_root: Path, nodeid: str) -> dict[str, Any]:
             "no:xdist",
             "-p",
             _PLUGIN_FILE.removesuffix(".py"),
+            ## 2.9 (#93 I2): the node id after `--`, so it is never read as an option, even
+            ## though `_checked_nodeid` has already refused one that starts with `-`.
+            "--",
+            nodeid,
         ]
         done = subprocess.run(
             argv,

@@ -148,7 +148,10 @@ Two wiki features, both off by default, widen what a running clew touches:
 - **Traced test runs** (`clew wiki trace-run`, or the hub with `CLEW_WIKI_RUN=1` as well) run
   one of the repository's tests under pytest in a subprocess, which executes that repository's
   code, again position 1. The interpreter is the repository's own `.venv` or `venv` when it has
-  one, which is also code the repository supplies. The hub refuses the request (403) without the switch. Span attributes
+  one, which is also code the repository supplies. The hub refuses the request (403) without the switch.
+  Since 2.9.0 the hub takes the run only as a JSON POST behind the comment checks (session
+  cookie, own origin, JSON); a GET is refused (405). The node id must name a file inside the
+  repository and is passed after `--`, so it is never read as a pytest option. Span attributes
   carry argument and return values as their `repr`, up to 2,000 characters each, and the spans
   are written wherever `--out` names.
 - **Issue fetching** (`wiki.issues.fetch: true`) makes the wiki build call GitHub's or Azure
@@ -234,3 +237,8 @@ it was fixed. Fixes land RED-first, one class per commit.
   diff-family commands carry `--no-textconv`. **Anyone who indexed, or ran the gate in, an
   untrusted repository whose `.git` directory came with it (a tarball, a copied checkout)
   should assume command execution was possible.**
+- **The hub's trace endpoint passed its test name to pytest as an argument** (high, with
+  `CLEW_WIKI_RUN=1`). `test=--basetemp=<dir>` made pytest delete that directory, and any pytest
+  option could be injected, through a GET that a page on any local port could fire. The node id
+  is now validated (a file inside the repository, no leading `-`) and passed after `--`, and the
+  run is a JSON POST behind the comment checks; a GET is refused.
