@@ -143,7 +143,8 @@ Two wiki features, both off by default, widen what a running clew touches:
 - **The wiki hub** (`CLEW_WIKI=1`) listens inside the MCP server on 127.0.0.1, on a port the OS
   picks. One page lists every repository indexed on the machine and serves each one's wiki,
   including bundled function bodies. Every request needs the per-session token: the URL carries
-  it once, which sets an HttpOnly, SameSite=Strict cookie. The token is also written to
+  it once, which sets an HttpOnly, SameSite=Strict cookie scoped to the hub's random per-session
+  path prefix (2.9), so no other server on 127.0.0.1 receives it. The token is also written to
   `wiki.json` under the state root, created with mode 0600. Anything that can read that file,
   or the URL, can read every indexed repository's wiki for the life of the session. Since 2.9.0
   one repository's pages cannot act with that reach: every hub response carries a
@@ -329,3 +330,6 @@ it was fixed. Fixes land RED-first, one class per commit.
 - **Replies to a host token named the host's paths** (low). A clone's path, a revision tree and
   the state root (the operator's username and layout) appeared in `target` and in refusals.
   Under a grant they now read as the repository's name, `name@sha`, and `<host>`.
+- **The wiki hub's cookie reached every server on 127.0.0.1** (low to medium). Cookies do not
+  isolate by port, so a `Path=/` cookie went to any local dev server, and two hubs overwrote each
+  other's. Every hub URL is now under a random per-session prefix, and the cookie is scoped to it.

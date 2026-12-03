@@ -93,7 +93,9 @@ def test_the_hub_lists_every_target_and_says_which_are_unreachable(hub) -> None:
     server, _builder, live, gone = hub
     status, body, headers = _get(server.url)
     assert status == 200
-    assert live.slug in body and f'href="/r/{live.slug}/"' in body
+    ## SPEC CHANGED (2.9, clew#93 I4, owner Q/A 2026-12-03): every hub URL is under the hub's
+    ## per-session prefix (`.base`); the property each test checks is unchanged.
+    assert live.slug in body and f'href="{server.base}/r/{live.slug}/"' in body
     row = body[body.index(gone.slug) :].split("</tr>")[0]
     assert "unreachable" in row
     assert (
@@ -105,11 +107,13 @@ def test_a_wiki_is_built_on_demand_and_then_served(hub) -> None:  # noqa: ANN001
     """@brief First visit starts a build and says so; once built, the site is served."""
     server, builder, live, _gone = hub
     cookie = f"clew_wiki={server.token}"
-    status, body, _h = _get(f"http://127.0.0.1:{server.port}/r/{live.slug}/", cookie)
+    status, body, _h = _get(f"http://127.0.0.1:{server.port}{server.base}/r/{live.slug}/", cookie)
     assert status == 202 and "Building" in body and 'http-equiv="refresh"' in body
     builder.release.set()
     for _ in range(100):
-        status, body, _h = _get(f"http://127.0.0.1:{server.port}/r/{live.slug}/", cookie)
+        status, body, _h = _get(
+            f"http://127.0.0.1:{server.port}{server.base}/r/{live.slug}/", cookie
+        )
         if status == 200:
             break
         threading.Event().wait(0.05)
@@ -122,11 +126,11 @@ def test_nothing_outside_the_site_is_served(hub) -> None:  # noqa: ANN001
     server, builder, live, _gone = hub
     builder.release.set()
     cookie = f"clew_wiki={server.token}"
-    _get(f"http://127.0.0.1:{server.port}/r/{live.slug}/", cookie)
+    _get(f"http://127.0.0.1:{server.port}{server.base}/r/{live.slug}/", cookie)
     for path in (
-        f"/r/{live.slug}/../../registry.json",
-        f"/r/{live.slug}/%2e%2e/%2e%2e/registry.json",
-        "/r/nope/",
+        f"{server.base}/r/{live.slug}/../../registry.json",
+        f"{server.base}/r/{live.slug}/%2e%2e/%2e%2e/registry.json",
+        f"{server.base}/r/nope/",
     ):
         status, _body, _h = _get(f"http://127.0.0.1:{server.port}{path}", cookie)
         assert status in (403, 404), path
@@ -141,7 +145,7 @@ def test_the_hub_writes_nothing_to_stdout(hub, capfd: pytest.CaptureFixture[str]
     builder.release.set()
     capfd.readouterr()
     _get(server.url)
-    _get(f"http://127.0.0.1:{server.port}/r/{live.slug}/?t={server.token}")
+    _get(f"http://127.0.0.1:{server.port}{server.base}/r/{live.slug}/?t={server.token}")
     _get(f"http://127.0.0.1:{server.port}/")
     assert capfd.readouterr().out == ""
 
@@ -210,7 +214,11 @@ def test_a_refreshed_target_with_a_built_wiki_is_rebuilt_and_announced(hub) -> N
     events: queue.Queue[dict] = queue.Queue()
     reader = threading.Thread(
         target=_stream,
-        args=(f"http://127.0.0.1:{server.port}/events", f"clew_wiki={server.token}", events),
+        args=(
+            f"http://127.0.0.1:{server.port}{server.base}/events",
+            f"clew_wiki={server.token}",
+            events,
+        ),
         daemon=True,
     )
     reader.start()
@@ -232,9 +240,11 @@ def test_pages_served_by_the_hub_carry_the_live_script(hub) -> None:  # noqa: AN
     site.mkdir(parents=True)
     (site / "index.html").write_text("<html><body><p>x</p></body></html>")
     cookie = f"clew_wiki={server.token}"
-    _status, page, _h = _get(f"http://127.0.0.1:{server.port}/r/{live.slug}/", cookie)
-    assert '<script src="/live.js"></script></body>' in page
-    status, script, headers = _get(f"http://127.0.0.1:{server.port}/live.js", cookie)
+    _status, page, _h = _get(f"http://127.0.0.1:{server.port}{server.base}/r/{live.slug}/", cookie)
+    ## SPEC CHANGED (2.9, clew#93 I4, owner Q/A 2026-12-03): every hub URL is under the hub's
+    ## per-session prefix (`.base`); the property each test checks is unchanged.
+    assert f'<script src="{server.base}/live.js"></script></body>' in page
+    status, script, headers = _get(f"http://127.0.0.1:{server.port}{server.base}/live.js", cookie)
     assert status == 200 and "EventSource" in script and "javascript" in headers["Content-Type"]
 
 
@@ -261,7 +271,7 @@ def test_the_api_answers_with_the_query_engine(tmp_path: Path) -> None:
     server.start()
     try:
         cookie = f"clew_wiki={server.token}"
-        base = f"http://127.0.0.1:{server.port}/api/{target.slug}"
+        base = f"http://127.0.0.1:{server.port}{server.base}/api/{target.slug}"
         status, body, headers = _get(f"{base}/dossier?subject=alpha", cookie)
         reply = json.loads(body)
         assert status == 200 and "json" in headers["Content-Type"]
@@ -301,7 +311,12 @@ def test_a_dossier_reply_carries_a_wiki_url_only_while_the_hub_runs(tmp_path: Pa
     linked = QueryTools(lambda: db, lambda: repo)
     linked.wiki_linker = server.link
     reply = linked.dossier("alpha")
-    assert reply["wiki_url"] == f"http://127.0.0.1:4242/r/{target.slug}/sym-m-py.html#s-alpha"
+    ## SPEC CHANGED (2.9, clew#93 I4, owner Q/A 2026-12-03): every hub URL is under the hub's
+    ## per-session prefix (`.base`); the property each test checks is unchanged.
+    assert (
+        reply["wiki_url"]
+        == f"http://127.0.0.1:4242{server.base}/r/{target.slug}/sym-m-py.html#s-alpha"
+    )
     assert "t=" not in reply["wiki_url"]
     assert seen == [{"type": "focus", "slug": target.slug, "url": reply["wiki_url"]}]
     assert "wiki_url" not in linked.dossier("no_such_function")
@@ -411,7 +426,9 @@ def test_a_comment_posted_on_a_served_page_is_stored_for_the_agent(hub) -> None:
         {"page": "test-x.html", "anchor": "checks", "quote": "a < 2", "body": "Bound?"}
     )
     status, reply = _post(
-        f"http://127.0.0.1:{server.port}/api/{live.slug}/comment", body.encode(), cookie
+        f"http://127.0.0.1:{server.port}{server.base}/api/{live.slug}/comment",
+        body.encode(),
+        cookie,
     )
     assert status == 201, reply
     stored = CommentStore.for_repo(server.home, live.repo_path).unread()
@@ -431,7 +448,7 @@ def test_the_comment_endpoint_refuses_what_it_must(hub) -> None:  # noqa: ANN001
 
     server, builder, live, _gone = hub
     builder.release.set()
-    url = f"http://127.0.0.1:{server.port}/api/{live.slug}/comment"
+    url = f"http://127.0.0.1:{server.port}{server.base}/api/{live.slug}/comment"
     cookie = f"clew_wiki={server.token}"
     good = json.dumps({"page": "a.html", "anchor": "", "quote": "", "body": "hi"}).encode()
     assert _post(url, good)[0] == 403
@@ -441,7 +458,10 @@ def test_the_comment_endpoint_refuses_what_it_must(hub) -> None:  # noqa: ANN001
     empty = json.dumps({"page": "a.html", "anchor": "", "quote": "", "body": " "}).encode()
     status, reply = _post(url, empty, cookie)
     assert status == 400 and "empty" in reply
-    assert _post(f"http://127.0.0.1:{server.port}/api/nosuch/comment", good, cookie)[0] == 404
+    assert (
+        _post(f"http://127.0.0.1:{server.port}{server.base}/api/nosuch/comment", good, cookie)[0]
+        == 404
+    )
     assert CommentStore.for_repo(server.home, live.repo_path).unread() == []
 
 
@@ -453,8 +473,12 @@ def test_served_pages_carry_the_comment_control(hub) -> None:  # noqa: ANN001
     site.mkdir(parents=True, exist_ok=True)
     (site / "index.html").write_text("<html><body><p>x</p></body></html>")
     cookie = f"clew_wiki={server.token}"
-    _s, page, _h = _get(f"http://127.0.0.1:{server.port}/r/{live.slug}/", cookie)
-    assert '<script src="/comment.js"></script>' in page
-    status, script, headers = _get(f"http://127.0.0.1:{server.port}/comment.js", cookie)
+    _s, page, _h = _get(f"http://127.0.0.1:{server.port}{server.base}/r/{live.slug}/", cookie)
+    ## SPEC CHANGED (2.9, clew#93 I4, owner Q/A 2026-12-03): every hub URL is under the hub's
+    ## per-session prefix (`.base`); the property each test checks is unchanged.
+    assert f'<script src="{server.base}/comment.js"></script>' in page
+    status, script, headers = _get(
+        f"http://127.0.0.1:{server.port}{server.base}/comment.js", cookie
+    )
     assert status == 200 and "/comment" in script and "javascript" in headers["Content-Type"]
     assert "textContent" in script and "innerHTML" not in script

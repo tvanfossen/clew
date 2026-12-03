@@ -184,7 +184,8 @@ class _Live:
     ## @param name The function.
     ## @param rel Its file.
     ## @return The URL (no token), or None when the repository is not registered.
-    ## @version 1
+    ## v2: under the hub's per-session prefix (2.9, #93 I4)
+    ## @version 2
     ## @req REQ-DDB-WIKI-033
     def link(self, repo_path: str, name: str, rel: str) -> str | None:
         """NO TOKEN IN THE URL: it lands in the model's context and in transcripts; the browser
@@ -205,7 +206,7 @@ class _Live:
         )
         if target is None:
             return None
-        url = f"http://{self.host}:{self.port}/r/{target.slug}/{symbol_href(name, rel)}"
+        url = f"http://{self.host}:{self.port}{self.base}/r/{target.slug}/{symbol_href(name, rel)}"
         self.publish({"type": "focus", "slug": target.slug, "url": url})
         return url
 
@@ -220,13 +221,18 @@ class WikiHub(_Live):
     ## @param builder Builds one target's site; a subprocess build by default.
     ## v2: event subscribers (P4c-2a).
     ## v3: opt-in channel push of wiki comments (2.1, owner Q/A 2026-11-24)
-    ## @version 3
+    ## v4: the per-session prefix (2.9, #93 I4)
+    ## @version 4
     ## @utility
     def __init__(self, home: Path, builder: Builder | None = None) -> None:
         """@brief Store. @return None."""
         self.home = Path(home)
         self.builder = builder or build_in_subprocess
         self.token = secrets.token_urlsafe(24)
+        ## 2.9 (#93 I4): every hub URL sits under this per-session prefix, and the cookie is scoped
+        ## to it. Cookies do not isolate by port, so `Path=/` handed the token to every server on
+        ## 127.0.0.1, and two hubs overwrote each other's cookie.
+        self.base = "/" + secrets.token_hex(8)
         self.host = "127.0.0.1"
         self.port = 0
         self.state: dict[str, str] = {}
@@ -240,12 +246,13 @@ class WikiHub(_Live):
 
     ## @brief The hub's entry URL, token included.
     ## @return The URL.
-    ## @version 1
+    ## v2: under the hub's per-session prefix (2.9, #93 I4)
+    ## @version 2
     ## @utility
     @property
     def url(self) -> str:
         """@brief URL. @return URL."""
-        return f"http://{self.host}:{self.port}/?t={self.token}"
+        return f"http://{self.host}:{self.port}{self.base}/?t={self.token}"
 
     ## @brief Start listening on a daemon thread.
     ## @return None.
@@ -387,7 +394,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## v2: `/api/`, `/events`, `/live.js` (P4c-2a).
     ## v3: wiki comments (2.1, owner Q/A 2026-11-24)
     ## v4: token compared as bytes (2.9, #93 I8)
-    ## @version 4
+    ## v5: under the hub's per-session prefix (2.9, #93 I4)
+    ## @version 5
     ## @utility
     def do_GET(self) -> None:  # noqa: N802 — the http.server spelling
         """@brief GET. @return None."""
@@ -398,8 +406,10 @@ class _HubHandler(BaseHTTPRequestHandler):
         if not secrets.compare_digest((token or cookie).encode(), self.owner.token.encode()):
             self._send(403, "<p>This page needs the session's link.</p>")
             return
-        path = unquote(parts.path)
-        if path in ("", "/"):
+        path = self._under_base(unquote(parts.path))
+        if path is None:
+            self._send(404, "<p>Not found.</p>")
+        elif path in ("", "/"):
             self._send(200, _hub_page(self.owner), set_cookie=bool(token))
         elif path.startswith("/r/"):
             self._site(path[3:], set_cookie=bool(token))
@@ -417,7 +427,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @brief Accept a comment from a served page (2.1).
     ## @return None.
     ## v2: trace is a JSON POST; a GET is refused (2.9, #93 I2)
-    ## @version 2
+    ## v3: under the hub's per-session prefix (2.9, #93 I4)
+    ## @version 3
     ## @req REQ-DDB-WIKI-054
     def do_POST(self) -> None:  # noqa: N802 — the http.server spelling
         """THE SAME DOOR AS EVERY PAGE, plus what a write needs: the session cookie (a POST never
@@ -432,7 +443,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         if refusal is not None:
             self._json(refusal[0], {"error": refusal[1]})
             return
-        path = unquote(urlsplit(self.path).path)
+        path = self._under_base(unquote(urlsplit(self.path).path)) or ""
         if path.endswith("/trace"):
             self._trace(path[len("/api/") : -len("/trace")])
             return
@@ -442,11 +453,12 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @return (status, reason), or None.
     ## v2: trace is a JSON POST; a GET is refused (2.9, #93 I2)
     ## v3: cookie compared as bytes (2.9, #93 I8)
-    ## @version 3
+    ## v4: under the hub's per-session prefix (2.9, #93 I4)
+    ## @version 4
     ## @utility
     def _post_refusal(self) -> tuple[int, str] | None:
         """@brief POST checks. @return Refusal or None."""
-        path = unquote(urlsplit(self.path).path)
+        path = self._under_base(unquote(urlsplit(self.path).path)) or ""
         origin = self.headers.get("Origin")
         checks = (
             (
@@ -531,6 +543,18 @@ class _HubHandler(BaseHTTPRequestHandler):
             return
         self._json(200, reply)
 
+    ## @brief A request path with the hub's per-session prefix taken off (2.9, #93 I4).
+    ## @param path The decoded request path.
+    ## @return The path below the prefix ("/" for the prefix itself), or None when outside it.
+    ## @version 1
+    ## @utility
+    def _under_base(self, path: str) -> str | None:
+        """@brief Strip the prefix. @return Path or None."""
+        base = self.owner.base
+        if path == base:
+            return "/"
+        return path[len(base) :] if path.startswith(base + "/") else None
+
     ## @brief The session cookie's value, or "".
     ## @return The value.
     ## @version 1
@@ -549,7 +573,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @return None.
     ## v2: HTML pages carry the live script (P4c-2a).
     ## v3: CSP on every reply; only clew's and Sphinx's own scripts under /r/ (2.9, #93 I1)
-    ## @version 3
+    ## v4: the live script injected under the hub's prefix (2.9, #93 I4)
+    ## @version 4
     ## @utility
     def _site(self, rest: str, set_cookie: bool) -> None:
         """CONFINED: the requested file must resolve inside the built site.
@@ -583,7 +608,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         kind = mimetypes.guess_type(wanted.name)[0] or "application/octet-stream"
         data = wanted.read_bytes()
         if kind == "text/html":
-            data = _with_live_script(data)
+            data = _with_live_script(data, self.owner.base)
         self._send(200, data, kind, set_cookie)
 
     ## @brief Answer a JSON API call through the same engine the tools use.
@@ -709,7 +734,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @param set_cookie Whether to set the session cookie.
     ## @return None.
     ## v2: CSP on every reply; only clew's and Sphinx's own scripts under /r/ (2.9, #93 I1)
-    ## @version 2
+    ## v3: under the hub's per-session prefix (2.9, #93 I4)
+    ## @version 3
     ## @utility
     def _send(
         self, status: int, body: bytes | str, kind: str = "text/html", set_cookie: bool = False
@@ -725,7 +751,8 @@ class _HubHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", _csp())
         if set_cookie:
             self.send_header(
-                "Set-Cookie", f"clew_wiki={self.owner.token}; HttpOnly; SameSite=Strict; Path=/"
+                "Set-Cookie",
+                f"clew_wiki={self.owner.token}; HttpOnly; SameSite=Strict; Path={self.owner.base}/",
             )
         self.end_headers()
         self.wfile.write(data)
@@ -763,15 +790,18 @@ def _traced(target: Target, nodeid: str) -> dict[str, Any]:
 ## @param data The page.
 ## @return The page.
 ## v2: wiki comments (2.1, owner Q/A 2026-11-24)
-## @version 2
+## v3: under the hub's per-session prefix (2.9, #93 I4)
+## @version 3
 ## @utility
-def _with_live_script(data: bytes) -> bytes:
-    """2.1: the comment control rides with the live script.
+def _with_live_script(data: bytes, base: str = "") -> bytes:
+    """2.1: the comment control rides with the live script. 2.9 (#93 I4): under the hub's prefix.
 
     @brief Inject.
     @return Page.
     """
-    tag = b'<script src="/comment.js"></script><script src="/live.js"></script></body>'
+    tag = (
+        f'<script src="{base}/comment.js"></script><script src="{base}/live.js"></script></body>'
+    ).encode()
     at = data.rfind(b"</body>")
     return data[:at] + tag + data[at + len(b"</body>") :] if at >= 0 else data
 
@@ -880,7 +910,8 @@ def _script_hash(script: str) -> str:
 ## flow offers a traced run drawn over its expected steps (P4b).
 _LIVE_JS = """(function () {
   if (!window.EventSource) return;
-  var slug = (location.pathname.split('/')[2] || '');
+  var base = '/' + (location.pathname.split('/')[1] || '');
+  var slug = (location.pathname.split('/')[3] || '');
   var bar = document.createElement('div');
   bar.setAttribute('role', 'status');
   bar.style.cssText = 'position:fixed;right:16px;bottom:16px;max-width:420px;padding:10px 14px;' +
@@ -900,7 +931,7 @@ _LIVE_JS = """(function () {
     block.insertBefore(panel, block.firstChild); block.insertBefore(run, block.firstChild);
     run.onclick = function () {
       run.disabled = true; panel.hidden = false; panel.textContent = 'Running…';
-      fetch('/api/' + slug + '/trace', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      fetch(base + '/api/' + slug + '/trace', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ test: block.getAttribute('data-test-node') }) })
         .then(function (r) { return r.json().then(function (j) { return [r.status, j]; }); })
         .then(function (sj) {
@@ -922,7 +953,7 @@ _LIVE_JS = """(function () {
         });
     };
   }
-  new EventSource('/events').onmessage = function (m) {
+  new EventSource(base + '/events').onmessage = function (m) {
     var e = JSON.parse(m.data);
     if (e.slug !== slug) return;
     if (e.type === 'rebuilt') say('This wiki was rebuilt. <a style="color:#fff" href="">Reload</a>');
@@ -939,14 +970,15 @@ _LIVE_JS = """(function () {
 ## @brief The hub page: every indexed repository and its wiki's state.
 ## @param hub The hub.
 ## @return HTML.
-## @version 1
+## v2: under the hub's per-session prefix (2.9, #93 I4)
+## @version 2
 ## @utility
 def _hub_page(hub: WikiHub) -> str:
     """@brief Hub page. @return HTML."""
     rows = []
     for target, state in hub.listing():
         name = html.escape(target.slug)
-        link = name if state == "unreachable" else f'<a href="/r/{name}/">{name}</a>'
+        link = name if state == "unreachable" else f'<a href="{hub.base}/r/{name}/">{name}</a>'
         rows.append(
             f"<tr><td>{link}</td><td><code>{html.escape(target.repo_path)}</code></td>"
             f'<td class="s-{state.replace(" ", "-")}">{state}</td></tr>'
@@ -1075,9 +1107,10 @@ def read_wiki_file(registry: TargetRegistry, slug: str, rel: str) -> str:
 ## page, the section it sits in, any selected text and the person's note to `/api/<slug>/comment`.
 ## Text is written with `textContent` only — nothing a page or a reply holds becomes markup.
 _COMMENT_JS = """(function () {
-  var slug = (location.pathname.split('/')[2] || '');
+  var base = '/' + (location.pathname.split('/')[1] || '');
+  var slug = (location.pathname.split('/')[3] || '');
   if (!slug) return;
-  var page = location.pathname.split('/').slice(3).join('/') || 'index.html';
+  var page = location.pathname.split('/').slice(4).join('/') || 'index.html';
   var css = document.createElement('style');
   css.textContent = '.clew-c-btn{position:fixed;left:16px;bottom:16px;z-index:98;padding:8px 14px;' +
     'border-radius:999px;border:1px solid #CFC0A0;background:#FBF6EA;font:600 13px system-ui;cursor:pointer}' +
@@ -1118,7 +1151,7 @@ _COMMENT_JS = """(function () {
   };
   send.onclick = function () {
     send.disabled = true; said.textContent = 'Sending\u2026';
-    fetch('/api/' + slug + '/comment', {
+    fetch(base + '/api/' + slug + '/comment', {
       method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({page: page, anchor: anchor, quote: quote, body: text.value})
     }).then(function (r) { return r.json().then(function (j) { return [r.status, j]; }); })

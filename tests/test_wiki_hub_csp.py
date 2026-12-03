@@ -63,7 +63,9 @@ def served(tmp_path: Path):  # noqa: ANN201
     target = TargetRegistry(tmp_path / "state").register(repo)
     hub = WikiHub(tmp_path / "state", builder=_site)
     hub.start()
-    base = f"http://127.0.0.1:{hub.port}/r/{target.slug}/"
+    ## SPEC CHANGED (2.9, clew#93 I4, owner Q/A 2026-12-03): every hub URL is under the hub's
+    ## per-session prefix (`.base`); the property each test checks is unchanged.
+    base = f"http://127.0.0.1:{hub.port}{hub.base}/r/{target.slug}/"
     cookie = f"clew_wiki={hub.token}"
     for _ in range(200):
         if _get(base, cookie)[0] == 200:

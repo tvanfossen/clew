@@ -157,7 +157,9 @@ def _send(hub, target, body: str) -> int:  # noqa: ANN001
     import urllib.request
 
     request = urllib.request.Request(
-        f"http://127.0.0.1:{hub.port}/api/{target.slug}/comment",
+        ## SPEC CHANGED (2.9, clew#93 I4, owner Q/A 2026-12-03): every hub URL is under the hub's
+        ## per-session prefix (`.base`); the property each test checks is unchanged.
+        f"http://127.0.0.1:{hub.port}{hub.base}/api/{target.slug}/comment",
         data=json.dumps({"page": "a.html", "anchor": "", "quote": "", "body": body}).encode(),
         method="POST",
     )

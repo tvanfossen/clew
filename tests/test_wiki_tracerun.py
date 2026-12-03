@@ -190,7 +190,9 @@ def test_the_hub_runs_a_test_only_when_running_is_switched_on(
     ## SPEC CHANGED (2.9, clew#93 I2): the trace runs by a JSON POST, never a GET. A GET is a
     ## side effect any page on any 127.0.0.1 port could fire blind (the cookie is SameSite=Strict,
     ## and every port of 127.0.0.1 is the same site), so it is refused with 405.
-    base = f"http://127.0.0.1:{hub.port}/api/{target.slug}/trace"
+    ## SPEC CHANGED (2.9, clew#93 I4, owner Q/A 2026-12-03): every hub URL is under the hub's
+    ## per-session prefix (`.base`); the property each test checks is unchanged.
+    base = f"http://127.0.0.1:{hub.port}{hub.base}/api/{target.slug}/trace"
     cookie = {"Cookie": f"clew_wiki={hub.token}"}
     request = urllib.request.Request(
         base,
