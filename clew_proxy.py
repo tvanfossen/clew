@@ -24,9 +24,11 @@ copies whichever it has seen.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
-import socket
+import secrets
 import subprocess
 import sys
 import threading
@@ -80,7 +82,8 @@ def daemon_dir() -> Path:
 
 ## @brief The running daemon's port and token, when it is published and listening.
 ## @return (port, token), or None.
-## @version 1
+## v2: a listener must prove the token (2.9, #93 H4)
+## @version 2
 ## @utility
 def _live() -> tuple[int, str] | None:
     """@brief Read daemon.json and check the port answers. @return (port, token) or None."""
@@ -88,10 +91,31 @@ def _live() -> tuple[int, str] | None:
     try:
         port = int(json.loads((directory / "daemon.json").read_text(encoding="utf-8"))["port"])
         token = (directory / "token").read_text(encoding="utf-8").strip()
-        with socket.create_connection(("127.0.0.1", port), timeout=1):
-            return port, token
+        ## 2.9 (#93 H4): a listener on the port is trusted only when it proves the token. After
+        ## an unclean exit another local user can bind the freed port and would receive every
+        ## request and answer as clew.
+        return (port, token) if _proves(port, token) else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+## @brief Whether the listener on a port holds the token (HMAC of a fresh nonce).
+## @param port The loopback port.
+## @param token The daemon token.
+## @return True only for the right answer.
+## @version 1
+## @utility
+def _proves(port: int, token: str) -> bool:
+    """@brief Challenge the listener. @return Proven."""
+    nonce = secrets.token_hex(16)
+    url = f"http://127.0.0.1:{port}/clew-proof?nonce={nonce}"
+    try:
+        with urllib.request.urlopen(url, timeout=2) as reply:
+            answer = reply.read(128).decode("ascii", "replace").strip()
+    except (OSError, ValueError):
+        return False
+    expected = hmac.new(token.encode(), nonce.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(answer, expected)
 
 
 ## @brief The daemon's address, starting one when none answers.

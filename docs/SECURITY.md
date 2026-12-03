@@ -268,3 +268,11 @@ it was fixed. Fixes land RED-first, one class per commit.
 - **One request for a new revision froze every session on a shared daemon** (medium). Resolving
   `repo@rev` clones and checks out, and it ran on the server's event loop. It now runs in a
   worker thread, with the request's grant carried into it.
+- **The proxy trusted any listener on the daemon's old port** (medium on a multi-user machine).
+  After an unclean daemon exit, another local user could bind the freed port, receive every
+  request (bearer token and project path included) and answer as clew. The proxy now accepts a
+  port only when its listener answers a fresh nonce with HMAC-SHA256 under the daemon's token.
+- **The state root was readable by other local users** (low; low-medium on a shared host, where
+  it bypassed the per-repository grants). It is now created 0700; an existing wider default
+  root is narrowed, and an explicitly chosen `CLEW_STATE_HOME` is warned about and left as
+  chosen.

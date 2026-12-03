@@ -27,6 +27,8 @@ request it exits, and the next request starts a fresh one.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -50,6 +52,8 @@ DAEMON_IDLE_ENV = "CLEW_DAEMON_IDLE_SECONDS"
 DEFAULT_DAEMON_IDLE_SECONDS = 1800.0
 ## The one HTTP path the daemon serves MCP on.
 MCP_PATH = "/mcp"
+## 2.9 (#93 H4): where the daemon proves it holds the token, for the proxy's liveness check.
+PROOF_PATH = "/clew-proof"
 INFO_NAME = "daemon.json"
 TOKEN_NAME = "token"
 LOCK_NAME = "daemon.lock"
@@ -217,11 +221,13 @@ class Gate:
     ## @param manager The SDK's StreamableHTTPSessionManager.
     ## @param token The local bearer token.
     ## @param grants Host-token lookup, token -> Grant or None; None when not a host daemon.
-    ## @version 2
+    ## v3: keeps the token for the proof (2.9, #93 H4)
+    ## @version 3
     ## @utility
     def __init__(self, manager: Any, token: str, grants: Any = None) -> None:
         self.manager = manager
         self._expected = f"Bearer {token}".encode()
+        self._token = token.encode()
         self._grants = grants
         self.last_request = time.monotonic()
 
@@ -230,11 +236,15 @@ class Gate:
     ## @param receive ASGI receive.
     ## @param send ASGI send.
     ## @return None.
-    ## @version 2
+    ## v3: answers the proxy's liveness challenge (2.9, #93 H4)
+    ## @version 3
     ## @req REQ-DDB-MCP-001
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         """@brief Gate, scope, and hand to MCP. @return None."""
         if scope.get("type") != "http":
+            return
+        if scope.get("path") == PROOF_PATH:
+            await self._prove(scope, send)
             return
         if scope.get("path") != MCP_PATH:
             await _plain(send, 404)
@@ -253,6 +263,38 @@ class Gate:
             await _plain(send, 403)
             return
         await self._serve(scope, _replay(body, receive), send, None, grant)
+
+    ## @brief Answer a liveness challenge with HMAC-SHA256(token, nonce) (2.9, #93 H4).
+    ## @param scope ASGI scope (the nonce is its query string's `nonce`).
+    ## @param send ASGI send.
+    ## @return None.
+    ## @version 1
+    ## @utility
+    async def _prove(self, scope: dict[str, Any], send: Any) -> None:
+        """A LISTENER ON THE PORT IS NOT THE DAEMON: after an unclean exit, `daemon.json` names a
+        port another local user can bind. The proxy sends a fresh nonce and accepts only its HMAC
+        under the shared token, which a squatter does not hold. The answer reveals nothing about
+        the 256-bit token.
+
+        @brief Prove.
+        @return None.
+        """
+        from urllib.parse import parse_qs
+
+        query = parse_qs((scope.get("query_string") or b"").decode("ascii", "replace"))
+        nonce = (query.get("nonce") or [""])[0][:128]
+        body = hmac.new(self._token, nonce.encode(), hashlib.sha256).hexdigest().encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [
+                    (b"content-type", b"text/plain"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
 
     ## @brief The grant a bearer header carries, when this is a host daemon.
     ## @param offered The Authorization header.

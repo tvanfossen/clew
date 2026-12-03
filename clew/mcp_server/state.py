@@ -190,6 +190,46 @@ def state_home() -> Path:
     return base / STATE_DIR_NAME
 
 
+## @brief The state root, created private, or checked when it already exists (2.9, #93 I5/H7).
+## @param home The state root.
+## @param resolved True when it came from `state_home()` rather than a caller.
+## @return The same path.
+## @version 1
+## @req REQ-DDB-MCP-001
+def private_state_root(home: Path, resolved: bool = False) -> Path:
+    """EVERY INDEX, HOST CLONE, COMMENT AND METRIC LIVES UNDER THIS ROOT, and `clew.db` holds
+    verbatim source, so a root other users can traverse hands them all of it, and on a shared host
+    bypasses the per-repository grants. A NEW root is created 0700: nothing beneath it is
+    reachable, whatever each file's own mode. An EXISTING wider root is narrowed when it is clew's
+    own default location; when `CLEW_STATE_HOME` chose it, it is left as chosen (it may be a
+    directory with other uses) and the reader is warned.
+
+    @brief Make the state root private.
+    @return Path.
+    """
+    if not home.exists():
+        home.mkdir(parents=True, mode=0o700, exist_ok=True)
+        home.chmod(0o700)
+        return home
+    mode = home.stat().st_mode & 0o777
+    if not mode & 0o077:
+        return home
+    if resolved and not os.environ.get(STATE_HOME_ENV):
+        home.chmod(0o700)
+        logger.warning(
+            "state root %s was %s, readable by other users; narrowed to 0o700", home, oct(mode)
+        )
+    else:
+        logger.warning(
+            "state root %s is %s, readable by other users: every index under it is too "
+            "(it was chosen through %s, so clew leaves its mode as it is)",
+            home,
+            oct(mode),
+            STATE_HOME_ENV,
+        )
+    return home
+
+
 ## @brief Resolve the target available BEFORE any request, and say where it came from.
 ## @param explicit Value of `--repo`, or None.
 ## @param env Environment to read (defaults to `os.environ`; injected for testing).
@@ -474,10 +514,11 @@ class TargetRegistry:
 
     ## @brief Construct a registry rooted at a state directory.
     ## @param home State root (defaults to state_home()).
-    ## @version 1
+    ## v2: the state root is made private (2.9, #93 I5/H7)
+    ## @version 2
     ## @utility
     def __init__(self, home: Path | None = None) -> None:
-        self.home = home if home is not None else state_home()
+        self.home = private_state_root(home if home is not None else state_home(), home is None)
         self.path = self.home / REGISTRY_NAME
 
     ## @brief Load the raw registry mapping from disk.
