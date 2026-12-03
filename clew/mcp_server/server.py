@@ -635,7 +635,8 @@ def read_metrics(hours: float | None = None) -> dict[str, Any]:
 ## @return An async callable carrying the wrapped method's original signature.
 ## v5: opt-in channel push of wiki comments (2.1, owner Q/A 2026-11-24)
 ## v6: clew#89: daemon self-metrics
-## @version 6
+## v7: replies and refusals labelled for a host token (2.9, #93 H6)
+## @version 7
 ## @req REQ-DDB-MCP-004
 def _answering_with_refresh(bound: Any, before: Any) -> Any:
     """Wrap one synchronous query tool so a stale index is refreshed before it answers.
@@ -675,7 +676,7 @@ def _answering_with_refresh(bound: Any, before: Any) -> Any:
         try:
             result = await anyio.to_thread.run_sync(functools.partial(bound, *args, **kwargs))
             _meter_call(bound, kwargs, started, result, error=False)
-            return result
+            return _for_grant(result, before)
         except (RuntimeError, ValueError) as exc:
             _meter_call(bound, kwargs, started, None, error=True)
             ## RAISED AS THE SDK'S OWN `ToolError`, NOT `type(exc)` — field-verified this is
@@ -691,10 +692,58 @@ def _answering_with_refresh(bound: Any, before: Any) -> Any:
             ## discipline already exists to catch, just in a runtime dependency instead of
             ## a hook. `_refusal_as_tool_error` below is the SAME wrap for tier-0, so both
             ## halves of the MCP surface get it.
-            raise ToolError(refused(exc)) from exc
+            raise ToolError(_for_grant(refused(exc), before)) from exc
 
     _take_context(answering, bound)
     return answering
+
+
+## @brief A reply as a host token holder should see it: the host's paths replaced by names.
+## @param reply The reply (any JSON-shaped value) or a message string.
+## @param home The host's state root.
+## @return The same shape with each host path rewritten.
+## @version 1
+## @req REQ-DDB-MCP-001
+def host_labelled(reply: Any, home: Path) -> Any:
+    """2.9 (#93 H6; owner Q/A 2026-12-03: names under a grant). Every reply and refusal to a host
+    token named the host's absolute paths: a clone's, a revision tree's, the state root's, which
+    is the operator's username and layout. Rewritten here, longest path first, so a revision tree
+    is matched before the clone it was made from:
+    - `<state>/revisions/<slug>[.<sub>]/<sha>` becomes `<name>@<sha>`;
+    - a clone's path becomes its name;
+    - anything left under the state root becomes `<host>`.
+
+    @brief Label a reply for a host token.
+    @return The rewritten reply.
+    """
+    from ..hostrepos import host_repos
+
+    root = Path(home)
+    pairs: list[tuple[str, str]] = []
+    for name, clone in host_repos(root).items():
+        slug = target_for(str(clone), root).slug
+        pairs.append((str(clone), name))
+        pairs.append((str(root / "revisions" / slug), f"{name}@"))
+    pairs.sort(key=lambda pair: len(pair[0]), reverse=True)
+    text = json.dumps(reply)
+    for path, label in pairs:
+        text = text.replace(path + "/" if label.endswith("@") else path, label)
+    text = text.replace(str(root), "<host>")
+    return json.loads(text)
+
+
+## @brief A reply or refusal, labelled for a host token when the request carries a grant.
+## @param value The reply or message.
+## @param before The wrapper's refresh hook (its server state holds the state root).
+## @return The value, rewritten only under a grant.
+## @version 1
+## @utility
+def _for_grant(value: Any, before: Any) -> Any:
+    """@brief Label under a grant. @return Value."""
+    state = getattr(before, "__self__", None)
+    if REQUEST_GRANT.get() is None or state is None:
+        return value
+    return host_labelled(value, state.registry.home)
 
 
 ## @brief Declare an injected `ctx` on a wrapper, outside its schema.

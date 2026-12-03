@@ -296,6 +296,9 @@ def test_a_host_daemon_serves_a_token_its_repository_and_nothing_else(tmp_path: 
             },
         )
         assert status == 200 and not reply["result"].get("isError"), reply
+        ## #93 H6 (2.9): the reply names the repository, never a path on the host.
+        answered = reply["result"]["content"][0]["text"]
+        assert str(home) not in answered and '"target": "alpha"' in answered, answered
         status, reply = _post(
             port,
             token,
@@ -409,3 +412,32 @@ def test_a_grant_refuses_a_commit_no_ref_reaches(tmp_path: Path) -> None:
         assert server.resolve_target(f"alpha@{head[:8]}") is not None
     finally:
         REQUEST_GRANT.reset(reset)
+
+
+def test_a_grant_reply_names_repositories_not_host_paths(tmp_path: Path) -> None:
+    """#93 H6 (2.9; owner Q/A 2026-12-03: names under a grant). Every reply and refusal to a host
+    token named the host's absolute paths (the clone, the revision tree, the state root: the
+    operator's username and layout). Under a grant they are rewritten: a clone's path becomes
+    its name, a revision tree `name@sha`, anything else under the state root `<host>`.
+
+    @brief Host paths become names in what a token holder sees.
+    """
+    from clew.hostrepos import host_repos
+    from clew.mcp_server.server import host_labelled
+    from clew.mcp_server.state import target_for
+
+    home = _host(tmp_path)
+    clone = host_repos(home)["alpha"]
+    slug = target_for(str(clone), home).slug
+    sha = "a" * 40
+    reply = {
+        "target": str(clone),
+        "file": f"{clone}/src/a.c",
+        "revision_target": str(home / "revisions" / slug / sha),
+        "note": f"run index(action='refresh', target='{clone}') in {home}/targets",
+    }
+    out = host_labelled(reply, home)
+    assert out["target"] == "alpha"
+    assert out["file"] == "alpha/src/a.c"
+    assert out["revision_target"] == f"alpha@{sha}"
+    assert str(home) not in json.dumps(out) and "<host>" in out["note"]

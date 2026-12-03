@@ -326,3 +326,6 @@ it was fixed. Fixes land RED-first, one class per commit.
   registered from a directory named `<this slug>.<x>` matched this one's sub-index prefix, and
   `sub_index=` answered from its database. A directory that is another repository's registered
   target is now never a sub-index; an unrecorded database built for this repository still is.
+- **Replies to a host token named the host's paths** (low). A clone's path, a revision tree and
+  the state root (the operator's username and layout) appeared in `target` and in refusals.
+  Under a grant they now read as the repository's name, `name@sha`, and `<host>`.
