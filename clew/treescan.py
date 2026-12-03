@@ -338,7 +338,8 @@ def roots_matching_no_file_pattern(
 
 ## @brief Resolve the Doxyfile's INPUT/EXCLUDE lists into absolute roots.
 ## @return (input roots, exclude roots), matching what the pipeline feeds doxygen.
-## @version 4
+## v5: the same INPUT containment as the run (2.9, #93 I3)
+## @version 5
 ## @req REQ-DDB-PIPE-003
 def doxygen_input_roots(
     doxyfile: Path,
@@ -346,6 +347,7 @@ def doxygen_input_roots(
     extra_input: list[str] | None,
     extra_exclude: list[str] | None,
     replace_input: bool = False,
+    repo_root: Path | None = None,
 ) -> tuple[list[Path], list[Path]]:
     """Mirror `doxygen._build_doxyfile_content`'s semantics exactly: extra
     INPUT paths are appended, and when any are given the Doxyfile's own
@@ -361,9 +363,14 @@ def doxygen_input_roots(
     @brief Enumerate the doxygen INPUT/EXCLUDE roots.
     @version 4
     """
-    from .doxygen import parse_doxyfile_values
+    from .doxygen import contained_inputs, parse_doxyfile_values
 
-    declared = [] if (replace_input and extra_input) else parse_doxyfile_values(doxyfile, "INPUT")
+    ## 2.9 (#93 I3): the SAME containment rule doxygen's own INPUT gets.
+    declared = (
+        []
+        if (replace_input and extra_input)
+        else contained_inputs(doxyfile, parse_doxyfile_values(doxyfile, "INPUT"), repo_root)
+    )
     inputs = declared + list(extra_input or [])
     excludes = (
         list(extra_exclude or [])

@@ -260,3 +260,8 @@ it was fixed. Fixes land RED-first, one class per commit.
   `@rev` it registered a new target and directory before being refused. Under a grant, a
   `sub_index` must now be one the repository's own declaration names; anything else is refused,
   with the grant's single refusal message, before anything is registered, cloned or built.
+- **A Doxyfile's INPUT could name files outside the repository** (medium; only under
+  `scope='doxyfile'`, which a caller or a prompt in the repository can ask for). They were
+  indexed and served. An INPUT entry now must resolve, from the Doxyfile's directory, inside the
+  repository (a `docs/Doxyfile` naming `../src` still works); anything else is dropped and
+  named, in doxygen's run and in the tree scan that mirrors it.

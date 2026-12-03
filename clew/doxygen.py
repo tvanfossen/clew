@@ -245,9 +245,10 @@ _WARNED_DROPS: set[tuple[str, tuple[str, ...]]] = set()
 ## @brief The repository's Doxyfile reduced to the allowed keys, each logical line whole.
 ## @param doxyfile The repository's Doxyfile.
 ## @return The kept text, and the dropped keys in file order (each once).
-## @version 1
+## v2: INPUT entries contained to the repository (2.9, #93 I3)
+## @version 2
 ## @req REQ-DDB-INDEX-001
-def _allowed_doxyfile_text(doxyfile: Path) -> tuple[str, list[str]]:
+def _allowed_doxyfile_text(doxyfile: Path, repo_root: Path | None = None) -> tuple[str, list[str]]:
     """@brief Filter a Doxyfile to the allowlist. @return (text, dropped)."""
     kept: list[str] = []
     dropped: list[str] = []
@@ -258,8 +259,50 @@ def _allowed_doxyfile_text(doxyfile: Path) -> tuple[str, list[str]]:
             if key not in dropped:
                 dropped.append(key)
             continue
+        if key == "INPUT":
+            line, outside = _contained_input_line(line, doxyfile, repo_root)
+            dropped += [f"INPUT {entry} (outside the repository)" for entry in outside]
         kept.append(line)
     return "".join(f"{line}\n" for line in kept), dropped
+
+
+## @brief An INPUT line with every entry outside the repository removed (2.9, #93 I3).
+## @param line One logical `INPUT =` / `INPUT +=` line.
+## @param doxyfile The Doxyfile (doxygen runs in its directory, so entries resolve there).
+## @param repo_root The repository root, or None for the Doxyfile's own directory.
+## @return (the line with only contained entries, the dropped entries).
+## @version 1
+## @utility
+def _contained_input_line(
+    line: str, doxyfile: Path, repo_root: Path | None
+) -> tuple[str, list[str]]:
+    """@brief Contain one INPUT line. @return (line, dropped)."""
+    lhs, _, rhs = line.partition("=")
+    entries = rhs.replace("\\\n", " ").split()
+    keep = contained_inputs(doxyfile, entries, repo_root)
+    return f"{lhs}= {' '.join(keep)}", [e for e in entries if e not in keep]
+
+
+## @brief The INPUT entries that resolve inside the repository (2.9, #93 I3).
+## @param doxyfile The Doxyfile; relative entries resolve against its directory, where doxygen
+##        runs.
+## @param entries Its INPUT entries, as written.
+## @param repo_root The repository root, or None for the Doxyfile's own directory.
+## @return The contained entries, in order.
+## @version 1
+## @req REQ-DDB-INDEX-001
+def contained_inputs(doxyfile: Path, entries: list[str], repo_root: Path | None) -> list[str]:
+    """ONE RULE FOR THE RUN AND ITS MIRROR: `_build_doxyfile_content` (what doxygen reads) and
+    `treescan.doxygen_input_roots` (what the other harvesters and the cache enumerate) both ask
+    this, so the two cannot disagree. A `docs/Doxyfile` naming `../src` stays (it is inside the
+    repository); `/home/user/secrets` or `../../elsewhere` does not.
+
+    @brief Contain INPUT entries.
+    @return Entries.
+    """
+    root = Path(repo_root or doxyfile.parent).resolve()
+    base = doxyfile.parent
+    return [e for e in entries if (base / e.strip('"')).resolve().is_relative_to(root)]
 
 
 ## @brief A Doxyfile's non-comment logical lines, backslash continuations joined.
@@ -873,7 +916,8 @@ def synthesize_doxyfile(repo_root: Path, output_dir: Path) -> Path:
 
 ## @brief Build the augmented Doxyfile content piped to doxygen on stdin.
 ## v14: the repository's Doxyfile is read through the allowlist; drops are named once (2.9, #93)
-## @version 14
+## v15: INPUT entries contained to the repository (2.9, #93 I3)
+## @version 15
 ## @req REQ-DDB-INDEX-001
 def _build_doxyfile_content(
     doxyfile: Path,
@@ -882,6 +926,7 @@ def _build_doxyfile_content(
     replace_input: bool = False,
     output_dir: Path | None = None,
     predefined: str = "",
+    repo_root: Path | None = None,
 ) -> str:
     """Build the augmented Doxyfile content piped to doxygen on stdin.
 
@@ -916,7 +961,7 @@ def _build_doxyfile_content(
     ## quoting — the same line-based injection as a path, through a different door. Filtered
     ## here because this is the single choke point every source passes through.
     ## 2.9 (#93): only the ALLOWED keys of the repository's text, every drop named.
-    allowed, dropped = _allowed_doxyfile_text(doxyfile)
+    allowed, dropped = _allowed_doxyfile_text(doxyfile, repo_root)
     ## OUTPUT_DIRECTORY is not a loss: clew always appends its own absolute one (below), and
     ## clew's own synthesised Doxyfile writes it. ONCE per Doxyfile and drop set per process: the
     ## content is built twice per build (the cache hash, then the run).
@@ -1366,7 +1411,8 @@ def parse_doxyfile_values(doxyfile: Path, key: str) -> list[str]:
 
 ## @brief The exact Doxyfile text the pipeline pipes to doxygen.
 ## @return Augmented Doxyfile content (forced flags + PREDEFINED + extra INPUT/EXCLUDE).
-## @version 4
+## v5: INPUT entries contained to the repository (2.9, #93 I3)
+## @version 5
 ## @req REQ-DDB-INDEX-001
 def doxyfile_content_for(
     doxyfile: Path,
@@ -1374,6 +1420,7 @@ def doxyfile_content_for(
     extra_exclude: list[str] | None = None,
     replace_input: bool = False,
     predefined: str = "",
+    repo_root: Path | None = None,
 ) -> str:
     """Public wrapper over `_build_doxyfile_content` so the incremental index
     cache can hash EXACTLY what doxygen will be fed (Doxyfile bytes + forced
@@ -1392,7 +1439,7 @@ def doxyfile_content_for(
     @version 4
     """
     return _build_doxyfile_content(
-        doxyfile, extra_input, extra_exclude, replace_input, None, predefined
+        doxyfile, extra_input, extra_exclude, replace_input, None, predefined, repo_root
     )
 
 
@@ -1501,7 +1548,8 @@ def doxygen_supports_sqlite3(binary: str = "doxygen") -> bool | None:
 ## v15: raises `DoxygenFailedError` instead of `sys.exit(1)` on a crash, a timeout or a missing
 ## database. It subclasses SystemExit, so every caller sees the old propagation; only the
 ## build's doxygen stage catches it by name and degrades to a stamped partial index.
-## @version 15
+## v16: INPUT entries contained to the repository (2.9, #93 I3)
+## @version 16
 ## @req REQ-DDB-INDEX-001
 def run_doxygen(
     doxyfile: Path,
@@ -1511,6 +1559,7 @@ def run_doxygen(
     replace_input: bool = False,
     output_dir: Path | None = None,
     predefined: str = "",
+    repo_root: Path | None = None,
 ) -> Path:
     """Run doxygen with GENERATE_SQLITE3 and return the database path.
 
@@ -1558,6 +1607,7 @@ def run_doxygen(
         replace_input,
         output_dir,
         predefined,
+        repo_root,
     )
     proc = subprocess.Popen(
         ["doxygen", "-"],

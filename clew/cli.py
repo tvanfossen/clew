@@ -1009,7 +1009,8 @@ def _operator_excludes(args: argparse.Namespace, output: Path, repo_root: Path) 
 ## @param args Parsed CLI arguments.
 ## @param predefined Pre-rendered PREDEFINED Doxyfile text, empty when none is declared.
 ## @return Path to the generated doxygen SQLite database.
-## @version 4
+## v5: repo_root passed for INPUT containment (2.9, #93 I3)
+## @version 5
 ## @utility
 def _run_doxygen_from_args(doxyfile: Path, args: argparse.Namespace, predefined: str = "") -> Path:
     """@brief Run doxygen for the parsed CLI arguments."""
@@ -1021,6 +1022,7 @@ def _run_doxygen_from_args(doxyfile: Path, args: argparse.Namespace, predefined:
         replace_input=getattr(args, "replace_input", False),
         output_dir=_doxygen_out_dir(args),
         predefined=predefined,
+        repo_root=Path(args.repo_root).resolve() if args.repo_root else None,
     )
 
 
@@ -1031,7 +1033,8 @@ def _run_doxygen_from_args(doxyfile: Path, args: argparse.Namespace, predefined:
 ## @param repo_root Absolute repository root.
 ## @param subset Repo-relative paths to make the whole INPUT.
 ## @return The generated database path.
-## @version 1
+## v2: repo_root passed for INPUT containment (2.9, #93 I3)
+## @version 2
 ## @req REQ-DDB-INDEX-002
 def _run_subset(
     doxyfile: Path,
@@ -1055,6 +1058,7 @@ def _run_subset(
         replace_input=True,
         output_dir=_doxygen_out_dir(args),
         predefined=predefined,
+        repo_root=repo_root,
     )
 
 
@@ -1800,7 +1804,8 @@ def _is_rust_only_repo(repo_root: Path) -> bool:
 ## v13: the skip path records `doxygen_status = skipped` on args, so the stamp can tell
 ## "skipped, no C here" from "ran" and from "failed" — before, skipping was an INFO line only.
 ## v14: the empty stand-in database is written beside the index, not into a leaked `mkdtemp`.
-## @version 14
+## v15: repo_root passed for INPUT containment (2.9, #93 I3)
+## @version 15
 ## @utility
 def _doxygen_stage(
     doxyfile: Path,
@@ -1841,6 +1846,7 @@ def _doxygen_stage(
         args.extra_input,
         args.extra_exclude,
         replace_input,
+        repo_root,
     )
     in_scope = enumerate_tree(roots, excludes, repo_root)
     ## BINARIES LEAVE BEFORE ANYTHING READS THEM. Dropped from the scanned tree AND added to
@@ -1886,6 +1892,7 @@ def _doxygen_stage(
         args.extra_exclude,
         replace_input,
         predefined,
+        repo_root,
     )
     ## ONE EXPRESSION, BOTH SITES. `_config_digest` folds `extra` for whichever of the two
     ## asks, so a second spelling here would let the splice key off a different notion of
