@@ -83,11 +83,13 @@ def daemon_dir() -> Path:
 ## @brief The running daemon's port and token, when it is published and listening.
 ## @return (port, token), or None.
 ## v2: a listener must prove the token (2.9, #93 H4)
-## @version 2
+## v3: reports why the daemon check failed (2.9)
+## @version 3
 ## @utility
 def _live() -> tuple[int, str] | None:
     """@brief Read daemon.json and check the port answers. @return (port, token) or None."""
     directory = daemon_dir()
+    _LAST_CHECK["reason"] = "no daemon.json"
     try:
         port = int(json.loads((directory / "daemon.json").read_text(encoding="utf-8"))["port"])
         token = (directory / "token").read_text(encoding="utf-8").strip()
@@ -103,7 +105,8 @@ def _live() -> tuple[int, str] | None:
 ## @param port The loopback port.
 ## @param token The daemon token.
 ## @return True only for the right answer.
-## @version 1
+## v2: reports why the daemon check failed (2.9)
+## @version 2
 ## @utility
 def _proves(port: int, token: str) -> bool:
     """@brief Challenge the listener. @return Proven."""
@@ -112,15 +115,23 @@ def _proves(port: int, token: str) -> bool:
     try:
         with urllib.request.urlopen(url, timeout=2) as reply:
             answer = reply.read(128).decode("ascii", "replace").strip()
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        _LAST_CHECK["reason"] = f"port {port} did not answer the proof: {exc}"
         return False
     expected = hmac.new(token.encode(), nonce.encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(answer, expected)
+    proven = hmac.compare_digest(answer, expected)
+    _LAST_CHECK["reason"] = "" if proven else f"port {port} answered the proof wrongly"
+    return proven
+
+
+## Why the last liveness check failed, for the error a failed start reports (2.9).
+_LAST_CHECK: dict[str, str] = {"reason": ""}
 
 
 ## @brief The daemon's address, starting one when none answers.
 ## @return (port, token).
-## @version 1
+## v2: reports why the daemon check failed (2.9)
+## @version 2
 ## @req REQ-DDB-MCP-001
 def ensure_daemon() -> tuple[int, str]:
     """STARTED DETACHED, in its own session, with this interpreter (so the same clew), without
@@ -152,7 +163,10 @@ def ensure_daemon() -> tuple[int, str]:
         if live is not None:
             return live
         time.sleep(0.1)
-    raise RuntimeError(f"the clew daemon did not start; see {directory / 'daemon.log'}")
+    raise RuntimeError(
+        f"the clew daemon did not start; see {directory / 'daemon.log'} "
+        f"(last check: {_LAST_CHECK['reason'] or 'none'})"
+    )
 
 
 ## @brief Relays one session's JSON-RPC to the daemon.
@@ -175,11 +189,13 @@ class Relay:
         self.protocol: str | None = None
         self._write = threading.Lock()
         self._address: tuple[int, str] | None = None
+        self._failure = ""
 
     ## @brief Forward one stdin line and write the reply, if it has one.
     ## @param line One JSON-RPC message.
     ## @return None.
-    ## @version 1
+    ## v2: reports why the daemon check failed (2.9)
+    ## @version 2
     ## @req REQ-DDB-MCP-001
     def forward(self, line: str) -> None:
         """A REQUEST GETS ONE ANSWER, ALWAYS: a daemon that cannot be reached, or refuses, is
@@ -198,7 +214,11 @@ class Relay:
                 {
                     "jsonrpc": "2.0",
                     "id": message["id"],
-                    "error": {"code": -32603, "message": f"clew daemon: HTTP {status}"},
+                    "error": {
+                        "code": -32603,
+                        "message": f"clew daemon: HTTP {status}"
+                        + (f" ({self._failure})" if self._failure else ""),
+                    },
                 }
             ).encode()
         if body:
@@ -210,7 +230,8 @@ class Relay:
     ## @brief POST a message, starting or re-reading the daemon once on a refused connection.
     ## @param message The JSON-RPC message.
     ## @return (HTTP status, body bytes or None).
-    ## @version 1
+    ## v2: a daemon start failure is answered as 503, never left unanswered (2.9)
+    ## @version 2
     ## @utility
     def _send(self, message: Any) -> tuple[int, bytes | None]:
         """A RESTARTED DAEMON has a new port and token: on a refused connection or a 401 the
@@ -221,7 +242,15 @@ class Relay:
         """
         for attempt in (0, 1):
             if self._address is None or attempt:
-                self._address = ensure_daemon()
+                ## A START FAILURE IS ANSWERED (2.9, found by the gate): a RuntimeError here used to
+                ## escape and kill the worker, leaving the request unanswered forever. Said on
+                ## stderr (the client's log) and answered as 503.
+                try:
+                    self._address = ensure_daemon()
+                except RuntimeError as exc:
+                    sys.stderr.write(f"clew proxy: {exc}\n")
+                    self._failure = str(exc)
+                    return 503, None
             try:
                 return self._post(message)
             except urllib.error.HTTPError as exc:

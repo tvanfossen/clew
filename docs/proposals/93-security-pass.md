@@ -56,3 +56,12 @@ verified against the code, with its severity and its fix commit.
 6 high, 9 medium, the rest low or info. Each is fixed in its own commit and listed in
 docs/SECURITY.md "2.9.0" with its fix; the working ledger is not published (it holds the
 reproductions).
+
+## Decisions on the remaining findings (owner Q/A 2026-12-03)
+- H8: a separate local listener in host mode (loopback port or unix socket) that the reverse proxy
+  never reaches; the forwarded port accepts host tokens only.
+- I4: every hub URL under a random per-session path prefix, with the cookie scoped to it.
+- H6: under a grant, `target` and refusals name the repository (`name` / `name@sha`), never a path.
+- H9: (a) the git-keys wording made exact; (b) `limit` / `max_body_lines` / `max_neighbors`
+  clamped for host tokens; (c) tokens.json cached by modification time; (d) the unix socket
+  bound under a 0077 umask; (e) eviction mid-read documented.

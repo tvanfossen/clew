@@ -64,20 +64,31 @@ def digest(token: str) -> str:
 ## @brief Read the token file, refusing one that others can read.
 ## @param home The clew state root.
 ## @return {label: {"sha256", "repos"}}; empty when there is no file.
-## @version 1
+## v2: parsed once per (mtime, size) (2.9, #93 H9 c)
+## @version 2
 ## @req REQ-DDB-MCP-001
 def load(home: Path | None = None) -> dict[str, dict]:
     """@brief Load tokens. @return Mapping."""
     path = tokens_path(home)
     if not path.exists():
         return {}
-    mode = stat.S_IMODE(path.stat().st_mode)
+    info = path.stat()
+    mode = stat.S_IMODE(info.st_mode)
     if mode & 0o077:
         raise PermissionError(
             f"{path} is mode {mode:o}; a host token file must be 0600. Refusing every host token "
             "until it is fixed (chmod 600) and its tokens reissued."
         )
-    return json.loads(path.read_text(encoding="utf-8"))
+    ## 2.9 (#93 H9 c): parsed once per (mtime, size), so a flood of bad tokens is not a flood of
+    ## reads and parses. The mode check above still runs every call; an add or revoke changes the
+    ## mtime and is read at once.
+    key = (str(path), info.st_mtime_ns, info.st_size)
+    if _CACHE.get("key") != key:
+        _CACHE["key"], _CACHE["data"] = key, json.loads(path.read_text(encoding="utf-8"))
+    return dict(_CACHE["data"])
+
+
+_CACHE: dict[str, object] = {}
 
 
 ## @brief Write the token file atomically, 0600.

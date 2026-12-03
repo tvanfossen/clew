@@ -40,9 +40,12 @@ bug worth reporting:
   a minimal environment where `$(shell,…)` is refused and recorded rather than executed.
   ONE EXCEPTION (2.5, owner Q/A 2026-12-01): a shared host's `clew host add` / `clew host fetch`
   leave `core.sshCommand` and `credential.helper` to the operator's own config, so ssh and private
-  https remotes authenticate (`gitenv.git_network_argv`). Every other command-valued key stays
-  disarmed. Before each fetch, a clone whose own config (includes followed) sets any command-valued
-  key is refused, and nothing is fetched for it.
+  https remotes authenticate (`gitenv.git_network_argv`). Every other key on the disarmed list
+  (`gitenv.GIT_COMMAND_VALUED_KEYS`, plus the repository's own filter and diff drivers since 2.9)
+  stays disarmed. EXACTLY THAT LIST, not every key git could ever run (2.9, #93 H9 a): a key such
+  as `remote.<name>.uploadpack` or `core.gitProxy` is not on it, and is reachable only by someone
+  who can already write the clone's config. Before each fetch, a clone whose own config (includes
+  followed) sets a listed key is refused, and nothing is fetched for it.
 - **A host token reaches only `dossier` and `search`, on its own repositories (2.5).** The
   daemon's gate allows one POSTed JSON-RPC message from an allow-list, so a method, resource or
   prompt added later is refused until it is listed. A target outside the grant is refused as
@@ -315,3 +318,7 @@ it was fixed. Fixes land RED-first, one class per commit.
   - Removing a registry record that names the state root itself no longer deletes the root.
   - The hub compares its token as bytes, so a non-ASCII token is refused rather than crashing the
     request.
+- **Host-daemon hardenings** (info). A host token's `limit`, `max_body_lines` and
+  `max_neighbors` are clamped (100, 480, 100); the token file is parsed once per change rather
+  than per request; the unix socket is created 0660 rather than chmod-ed after bind. The git-keys
+  promise above now says exactly which keys it covers.

@@ -99,10 +99,20 @@ def _session(tmp_path: Path, rich_db: Path) -> tuple[dict[str, str], Path, Path]
     return env, home, repo
 
 
-def _exchange(proc: subprocess.Popen, message: dict) -> dict:
-    """@brief Write one line, read one line. @return The parsed reply."""
+def _exchange(proc: subprocess.Popen, message: dict, timeout: float = 120.0) -> dict:
+    """A DEADLINE ON THE READ (2.9): a proxy that never answers once hung the whole gate for over
+    an hour, with no output to say where. It now fails here, with the proxy's stderr.
+
+    @brief Write one line, read one line. @return The parsed reply.
+    """
+    import select
+
     proc.stdin.write(json.dumps(message) + "\n")
     proc.stdin.flush()
+    ready, _, _ = select.select([proc.stdout], [], [], timeout)
+    if not ready:
+        proc.kill()
+        pytest.fail(f"no reply from the proxy within {timeout} s; stderr: {proc.stderr.read()}")
     line = proc.stdout.readline()
     assert line, proc.stderr.read() if proc.poll() is not None else "no reply"
     return json.loads(line)
@@ -197,3 +207,30 @@ def test_the_daemon_counts_two_sessions_requests_per_project(tmp_path: Path, ric
     counted = {r["project"]: r["count"] for r in rows if r["tool"] == "dossier"}
     assert counted == sent, rows
     _wait_gone(home)
+
+
+def test_a_daemon_that_cannot_start_still_gets_an_answer(monkeypatch) -> None:  # noqa: ANN001
+    """FOUND BY THE 2.9 GATE. `Relay.forward` promises one answer per request, but a
+    RuntimeError from `ensure_daemon` (the daemon did not start in time) escaped `_send`, which
+    caught only OSError and HTTPError. The worker died with no reply, and a session (or this
+    suite, which has no timeout of its own on a read) waited forever. It now gets a JSON-RPC
+    error on its id.
+
+    @brief A start failure is answered, not swallowed.
+    @return None.
+    @version 1
+    """
+    import io
+
+    import clew_proxy
+
+    def no_daemon() -> tuple[int, str]:
+        raise RuntimeError("the clew daemon did not start; see daemon.log")
+
+    monkeypatch.setattr(clew_proxy, "ensure_daemon", no_daemon)
+    out = io.StringIO()
+    clew_proxy.Relay(None, out).forward(
+        json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/list"})
+    )
+    reply = json.loads(out.getvalue())
+    assert reply["id"] == 7 and "error" in reply

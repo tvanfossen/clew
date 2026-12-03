@@ -204,6 +204,37 @@ def host_allows(body: bytes) -> bool:
     return method in HOST_METHODS
 
 
+## THE SIZE ARGUMENTS A HOST TOKEN MAY ASK FOR (2.9, #93 H9 b): four times the served defaults
+## (search 25 rows, a 120-line body, 25 neighbours). Unbounded, they were a per-request CPU and
+## memory cost a remote client chose. Local sessions are not clamped.
+HOST_ARGUMENT_CAPS: dict[str, int] = {"limit": 100, "max_body_lines": 480, "max_neighbors": 100}
+
+
+## @brief A host-token message with its size arguments clamped to HOST_ARGUMENT_CAPS.
+## @param body The request body (one JSON-RPC message).
+## @return The body, re-encoded only when an argument was clamped.
+## @version 1
+## @utility
+def host_clamped(body: bytes) -> bytes:
+    """@brief Clamp a host request. @return Body."""
+    try:
+        message = json.loads(body)
+        arguments = (
+            message["params"]["arguments"] if message.get("method") == "tools/call" else None
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return body
+    if not isinstance(arguments, dict):
+        return body
+    clamped = False
+    for key, cap in HOST_ARGUMENT_CAPS.items():
+        value = arguments.get(key)
+        if isinstance(value, int) and value > cap:
+            arguments[key] = cap
+            clamped = True
+    return json.dumps(message).encode() if clamped else body
+
+
 ## @brief The ASGI gate in front of the MCP session manager: token, project, last request.
 ## v2: clew#71 part C: host tokens, with a method allow-list and a grant per request
 ## @version 2
@@ -237,7 +268,8 @@ class Gate:
     ## @param send ASGI send.
     ## @return None.
     ## v3: answers the proxy's liveness challenge (2.9, #93 H4)
-    ## @version 3
+    ## v4: a host request's size arguments are clamped (2.9, #93 H9 b)
+    ## @version 4
     ## @req REQ-DDB-MCP-001
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         """@brief Gate, scope, and hand to MCP. @return None."""
@@ -262,7 +294,7 @@ class Gate:
             logger.warning("clew daemon: host token %s sent a request it may not send", grant.label)
             await _plain(send, 403)
             return
-        await self._serve(scope, _replay(body, receive), send, None, grant)
+        await self._serve(scope, _replay(host_clamped(body), receive), send, None, grant)
 
     ## @brief Answer a liveness challenge with HMAC-SHA256(token, nonce) (2.9, #93 H4).
     ## @param scope ASGI scope (the nonce is its query string's `nonce`).
@@ -534,7 +566,8 @@ def _host_grants(home: Path | None) -> Any:
 ## @brief Bind the host daemon's unix socket, 0660, replacing a stale one.
 ## @param path The socket path.
 ## @return The listening socket.
-## @version 1
+## v2: bound under a 0117 umask (2.9, #93 H9 d)
+## @version 2
 ## @utility
 def _unix_listener(path: str) -> socket.socket:
     """GROUP-READABLE, NOT WORLD: the reverse proxy runs as its own user, in the socket's group.
@@ -544,7 +577,13 @@ def _unix_listener(path: str) -> socket.socket:
     """
     Path(path).unlink(missing_ok=True)
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    listener.bind(path)
+    ## 2.9 (#93 H9 d): CREATED 0660 under a 0117 umask, not chmod-ed after bind, so the socket
+    ## never exists at a wider mode. The chmod stays as belt and braces.
+    previous = os.umask(0o117)
+    try:
+        listener.bind(path)
+    finally:
+        os.umask(previous)
     os.chmod(path, 0o660)
     listener.listen(64)
     return listener
