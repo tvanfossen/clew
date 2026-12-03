@@ -44,3 +44,15 @@ verified against the code, with its severity and its fix commit.
    conclusions. Every finding is verified before it is presented. Recommended.
 2. Fix scope: everything confirmed, or only high and critical before the grid with the rest after.
    Asked once the findings are in.
+
+## Decisions taken (owner Q/A 2026-12-02)
+1. Reviewers: as recommended. Four ran (client inputs and state; indexing a hostile repository;
+   shared host; hooks, plugin and supply chain); every finding was verified before it was shown.
+2. Fix scope: EVERY confirmed finding before the grid.
+3. Placement: a v2.9.0 security release; the one grid runs on 2.9; the grid-fix reserve moves to
+   v2.10.0. 2.6.0 and 2.7.0 release as approved, with a mitigations-only advisory.
+
+## Findings (verified)
+6 high, 9 medium, the rest low or info. Each is fixed in its own commit and listed in
+docs/SECURITY.md "2.9.0" with its fix; the working ledger is not published (it holds the
+reproductions).

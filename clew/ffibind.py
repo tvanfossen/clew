@@ -286,7 +286,8 @@ def ffi_of(
 ## @param binders Declared binders from the build's declaration (file plus stated options); None
 ##        reads `.clew.yaml` alone.
 ## @return Rows written.
-## @version 1
+## v2: an indexed file not on disk is skipped and counted, not fatal (2.9 gate)
+## @version 2
 ## @req REQ-DDB-PIPE-003
 def ingest_ffi_bindings(
     db_path: Path,
@@ -309,6 +310,7 @@ def ingest_ffi_bindings(
         conn.execute("DELETE FROM ffi_bindings")
         resolved: dict[str, str] = {}
         rows: list[tuple] = []
+        missing: list[str] = []
         for rel in _indexed_files(conn):
             ## IN-TREE ONLY: a committed symlink out of the repository is refused, as for every layer.
             if (
@@ -319,11 +321,23 @@ def ingest_ffi_bindings(
                 is None
             ):
                 continue
+            ## ON DISK ONLY (found by the 2.9 gate): a warm rebuild's inventory can still name a
+            ## deleted file, and reading it unguarded ended the whole build. Skipped and counted,
+            ## as filedocs, kerneldoc and licenses skip an unreadable file.
+            if not (repo_root / rel).is_file():
+                missing.append(rel)
+                continue
             rows += [_as_tuple(rel, r) for r in ffi_of(cache, repo_root, rel, binders)]
         conn.executemany(_INSERT, rows)
         conn.commit()
     finally:
         conn.close()
+    if missing:
+        logger.warning(
+            "ffi bindings: %d indexed file(s) not on disk, skipped: %s",
+            len(missing),
+            ", ".join(missing),
+        )
     logger.info("ffi bindings: %d row(s), %d declared binder(s)", len(rows), len(binders))
     return len(rows)
 

@@ -22,10 +22,12 @@ bug worth reporting:
   file-documentation path resolve first and are then refused if they land outside the
   repository root. A committed symlink pointing out of the tree is refused, not followed.
 - **The Doxyfile gains no command-valued or file-reading directive from repository or caller
-  input.** The target's own Doxyfile is base text; clew appends a forced block that wins by
-  being last, neutralising every input filter, every generator that runs a program, every
-  path that would let `@verbinclude` and its fourteen siblings inline a file, and symlink
-  traversal.
+  input.** Since 2.9.0 the target's own Doxyfile contributes only an ALLOWLIST of keys that
+  shape parsing and scope (`clew/doxygen.py` `_DOXYFILE_ALLOWED`); every other key, every
+  `@INCLUDE`, and every value containing `$(` is dropped and named in a warning. clew then
+  appends a forced block that wins by being last, neutralising every input filter, every
+  generator and tool that runs a program, every warning-log and output location, every path
+  that would let `@verbinclude` and its fourteen siblings inline a file, and symlink traversal.
 - **No subprocess inherits a git or Kconfig override.** A repository's own `.git/config`
   cannot name a command git will run, in the pipeline or in the gate (a diff-family command
   also carries `--no-ext-diff`: the empty `diff.external=` alone made git try to run `""`, so
@@ -203,3 +205,19 @@ before the tag. The ones an adopter should act on:
 
 The release also added this document, a root `SECURITY.md`, structural tests over clew's own
 subprocess use and packaging, and private vulnerability reporting on the repository.
+
+### 2.9.0
+
+The pre-3.0.0 security pass (#93): four independent read-only reviews of every surface added
+since 1.1.0, each SECURITY.md promise re-tested, every finding verified against the code before
+it was fixed. Fixes land RED-first, one class per commit.
+
+- **A repository's Doxyfile could run a program and overwrite files under doxygen 1.18** (high).
+  The forced block was a denylist written against doxygen 1.9.8. `USE_HTAGS` with
+  `EXTERNAL_TOOL_PATH` ran a repository-shipped `htags`; `WARN_LOGFILE` with `WARN_FORMAT` wrote
+  chosen text over any file the user can write; `SQLITE3_OUTPUT` placed doxygen's database in
+  any existing directory; a `$(VAR)` value expanded the caller's environment into served
+  documentation. The Doxyfile is now read through an allowlist, and the forced block restates
+  each of those keys. Measured on the four acceptance repositories: 0 call edges lost or gained.
+  **Anyone who indexed an untrusted repository's Doxyfile with clew 2.8.x or earlier on doxygen
+  newer than 1.9.8 should assume command execution was possible.**

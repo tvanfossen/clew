@@ -128,7 +128,162 @@ _DOXYFILE_FORCED_FLAGS = (
     "EXAMPLE_RECURSIVE = NO\n"
     "INCLUDE_PATH =\n"
     "IMAGE_PATH =\n"
+    ## 2.9 (#93 X2, X3, X6): the options the 1.9.8-era list above never named, found by the
+    ## security pass on doxygen 1.18. USE_HTAGS ran a repository-shipped `htags` through
+    ## EXTERNAL_TOOL_PATH; WARN_LOGFILE + WARN_FORMAT wrote chosen text over any user-writable
+    ## file; SQLITE3_OUTPUT moved doxygen's database into any existing directory. The allowlist
+    ## (`_DOXYFILE_ALLOWED`) already drops all of them from the repository's text; they are
+    ## restated here as the second layer, as every key above is.
+    "USE_HTAGS = NO\n"
+    "EXTERNAL_TOOL_PATH =\n"
+    "MERMAID_PATH =\n"
+    "MERMAID_CONFIG_FILE =\n"
+    "WARN_LOGFILE =\n"
+    'WARN_FORMAT = "$file:$line: $text"\n'
+    "WARN_AS_ERROR = NO\n"
+    "SQLITE3_OUTPUT = sqlite3\n"
+    "CLANG_ASSISTED_PARSING = NO\n"
+    "CLANG_OPTIONS =\n"
 )
+
+## THE KEYS A REPOSITORY'S DOXYFILE MAY CONTRIBUTE (2.9, #93): an ALLOWLIST, because the denylist
+## above was written against doxygen 1.9.8 and 1.18 had command- and file-valued options it never
+## named. These shape what doxygen PARSES and SCOPES, and what lands in the sqlite3 database
+## clew reads; every presentational, generator, tool, path and warning-output key is dropped, as
+## are `@INCLUDE` / `@INCLUDE_PATH` (they splice in another file's keys) and any value containing
+## `$(` (doxygen expands it from the environment, which served the caller's variables as
+## documentation, #93 X4). Each drop is named in one WARNING. Forced keys may appear here
+## harmlessly: the forced block is appended after, and doxygen takes the last assignment.
+_DOXYFILE_ALLOWED: frozenset[str] = frozenset(
+    {
+        "PROJECT_NAME",
+        "PROJECT_NUMBER",
+        "PROJECT_BRIEF",
+        "INPUT",
+        "INPUT_ENCODING",
+        "INPUT_FILE_ENCODING",
+        "FILE_PATTERNS",
+        "RECURSIVE",
+        "EXCLUDE",
+        "EXCLUDE_PATTERNS",
+        "EXCLUDE_SYMBOLS",
+        "EXCLUDE_SYMLINKS",
+        "EXTENSION_MAPPING",
+        "STRIP_FROM_PATH",
+        "STRIP_FROM_INC_PATH",
+        "FULL_PATH_NAMES",
+        "SHORT_NAMES",
+        "CASE_SENSE_NAMES",
+        "JAVADOC_AUTOBRIEF",
+        "JAVADOC_BANNER",
+        "QT_AUTOBRIEF",
+        "MULTILINE_CPP_IS_BRIEF",
+        "PYTHON_DOCSTRING",
+        "INHERIT_DOCS",
+        "SEPARATE_MEMBER_PAGES",
+        "TAB_SIZE",
+        "ALIASES",
+        "OPTIMIZE_OUTPUT_FOR_C",
+        "OPTIMIZE_OUTPUT_JAVA",
+        "OPTIMIZE_FOR_FORTRAN",
+        "OPTIMIZE_OUTPUT_VHDL",
+        "OPTIMIZE_OUTPUT_SLICE",
+        "MARKDOWN_SUPPORT",
+        "TOC_INCLUDE_HEADINGS",
+        "AUTOLINK_SUPPORT",
+        "BUILTIN_STL_SUPPORT",
+        "CPP_CLI_SUPPORT",
+        "SIP_SUPPORT",
+        "IDL_PROPERTY_SUPPORT",
+        "DISTRIBUTE_GROUP_DOC",
+        "GROUP_NESTED_COMPOUNDS",
+        "SUBGROUPING",
+        "INLINE_GROUPED_CLASSES",
+        "INLINE_SIMPLE_STRUCTS",
+        "TYPEDEF_HIDES_STRUCT",
+        "NUM_PROC_THREADS",
+        "LOOKUP_CACHE_SIZE",
+        "EXTRACT_ALL",
+        "EXTRACT_PRIVATE",
+        "EXTRACT_PRIV_VIRTUAL",
+        "EXTRACT_PACKAGE",
+        "EXTRACT_STATIC",
+        "EXTRACT_LOCAL_CLASSES",
+        "EXTRACT_LOCAL_METHODS",
+        "EXTRACT_ANON_NSPACES",
+        "HIDE_UNDOC_MEMBERS",
+        "HIDE_UNDOC_CLASSES",
+        "HIDE_FRIEND_COMPOUNDS",
+        "HIDE_IN_BODY_DOCS",
+        "HIDE_SCOPE_NAMES",
+        "HIDE_COMPOUND_REFERENCE",
+        "INTERNAL_DOCS",
+        "ENABLED_SECTIONS",
+        "STRICT_PROTO_MATCHING",
+        "SOURCE_BROWSER",
+        "INLINE_SOURCES",
+        "STRIP_CODE_COMMENTS",
+        "REFERENCES_LINK_SOURCE",
+        "REFERENCED_BY_RELATION",
+        "REFERENCES_RELATION",
+        "VERBATIM_HEADERS",
+        "ENABLE_PREPROCESSING",
+        "MACRO_EXPANSION",
+        "EXPAND_ONLY_PREDEF",
+        "SEARCH_INCLUDES",
+        "INCLUDE_FILE_PATTERNS",
+        "PREDEFINED",
+        "EXPAND_AS_DEFINED",
+        "SKIP_FUNCTION_MACROS",
+    }
+)
+
+
+_WARNED_DROPS: set[tuple[str, tuple[str, ...]]] = set()
+
+
+## @brief The repository's Doxyfile reduced to the allowed keys, each logical line whole.
+## @param doxyfile The repository's Doxyfile.
+## @return The kept text, and the dropped keys in file order (each once).
+## @version 1
+## @req REQ-DDB-INDEX-001
+def _allowed_doxyfile_text(doxyfile: Path) -> tuple[str, list[str]]:
+    """@brief Filter a Doxyfile to the allowlist. @return (text, dropped)."""
+    kept: list[str] = []
+    dropped: list[str] = []
+    for line in _logical_lines(doxyfile.read_text(errors="replace")):
+        key = line.split("=", 1)[0].strip().rstrip("+").strip() if "=" in line else line.split()[0]
+        reason = key if key not in _DOXYFILE_ALLOWED else ("$(" if "$(" in line else "")
+        if reason:
+            if key not in dropped:
+                dropped.append(key)
+            continue
+        kept.append(line)
+    return "".join(f"{line}\n" for line in kept), dropped
+
+
+## @brief A Doxyfile's non-comment logical lines, backslash continuations joined.
+## @param text The Doxyfile text.
+## @return Logical lines.
+## @version 1
+## @utility
+def _logical_lines(text: str) -> list[str]:
+    """@brief Join continuations. @return Lines."""
+    out: list[str] = []
+    pending = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not pending and (not line or line.startswith("#")):
+            continue
+        if line.endswith("\\"):
+            pending += line[:-1].rstrip() + " \\\n  "
+            continue
+        out.append(pending + line)
+        pending = ""
+    if pending:
+        out.append(pending.rstrip(" \\\n"))
+    return out
+
 
 ## THE FILE-READING COMMANDS, which are a DIFFERENT SURFACE from every option above: they are
 ## written in a SOURCE COMMENT, so there is no Doxyfile key to restate. `@verbinclude
@@ -717,7 +872,8 @@ def synthesize_doxyfile(repo_root: Path, output_dir: Path) -> Path:
 
 
 ## @brief Build the augmented Doxyfile content piped to doxygen on stdin.
-## @version 13
+## v14: the repository's Doxyfile is read through the allowlist; drops are named once (2.9, #93)
+## @version 14
 ## @req REQ-DDB-INDEX-001
 def _build_doxyfile_content(
     doxyfile: Path,
@@ -759,7 +915,23 @@ def _build_doxyfile_content(
     ## only `str(v).strip()`, so an interior newline survives and a trailing `#` defeats the
     ## quoting — the same line-based injection as a path, through a different door. Filtered
     ## here because this is the single choke point every source passes through.
-    content = doxyfile.read_text() + _DOXYFILE_FORCED_FLAGS + _safe_predefined(predefined)
+    ## 2.9 (#93): only the ALLOWED keys of the repository's text, every drop named.
+    allowed, dropped = _allowed_doxyfile_text(doxyfile)
+    ## OUTPUT_DIRECTORY is not a loss: clew always appends its own absolute one (below), and
+    ## clew's own synthesised Doxyfile writes it. ONCE per Doxyfile and drop set per process: the
+    ## content is built twice per build (the cache hash, then the run).
+    dropped = [k for k in dropped if k != "OUTPUT_DIRECTORY"]
+    seen = (str(doxyfile), tuple(dropped))
+    if dropped and seen not in _WARNED_DROPS:
+        _WARNED_DROPS.add(seen)
+        logger.warning(
+            "Doxyfile %s: %d key(s) not read by clew were dropped (only keys that shape parsing "
+            "and scope are honoured): %s",
+            doxyfile,
+            len(dropped),
+            ", ".join(dropped),
+        )
+    content = allowed + _DOXYFILE_FORCED_FLAGS + _safe_predefined(predefined)
     if output_dir is not None:
         # Forced LAST so it wins over the repo's own OUTPUT_DIRECTORY (doxygen
         # takes the final assignment). Absolute, so it is independent of cwd —
@@ -1258,7 +1430,8 @@ def effective_output_dir(doxyfile: Path, work_dir: Path, output_dir: Path | None
 ## @param work_dir Directory doxygen runs in.
 ## @param output_dir Absolute override forced by the pipeline, or None.
 ## @return Path to doxygen_sqlite3.db.
-## @version 2
+## v3: SQLITE3_OUTPUT is forced, never read from the repository (2.9, #93 X6)
+## @version 3
 ## @req REQ-DDB-INDEX-001
 def doxygen_db_path(doxyfile: Path, work_dir: Path, output_dir: Path | None = None) -> Path:
     """Doxygen puts sqlite3 output in <OUTPUT_DIRECTORY>/sqlite3/ by default,
@@ -1267,10 +1440,9 @@ def doxygen_db_path(doxyfile: Path, work_dir: Path, output_dir: Path | None = No
     @brief Locate the doxygen SQLite output path.
     @version 2
     """
-    sqlite_subdir = parse_doxyfile_value(doxyfile, "SQLITE3_OUTPUT") or "sqlite3"
-    return (
-        effective_output_dir(doxyfile, work_dir, output_dir) / sqlite_subdir / "doxygen_sqlite3.db"
-    )
+    ## 2.9 (#93 X6): SQLITE3_OUTPUT is FORCED to `sqlite3`, never the repository's value, which
+    ## moved doxygen's database into any existing directory.
+    return effective_output_dir(doxyfile, work_dir, output_dir) / "sqlite3" / "doxygen_sqlite3.db"
 
 
 ##
@@ -1820,7 +1992,8 @@ def _reattached(name: str, strip_dirs: list[Path], repo_root: Path) -> str | Non
 ## @param strip_dirs Candidate STRIP_FROM_PATH prefixes to re-attach.
 ## @param repo_root Repository root.
 ## @return The relative name, or None when it cannot be reconstructed.
-## @version 2
+## v3: a relative name that cannot be re-attached is kept, not collapsed to its basename (2.9)
+## @version 3
 ## @utility
 def _relative_name(name: str, strip_dirs: list[Path], repo_root: Path) -> str | None:
     """Handles the ABSOLUTE case first, because the obvious "is it already fine?"
@@ -1837,7 +2010,12 @@ def _relative_name(name: str, strip_dirs: list[Path], repo_root: Path) -> str | 
         return _under_root(Path(name), repo_root)
     if (repo_root / name).exists():
         return name
-    return _reattached(name, strip_dirs, repo_root)
+    ## A RELATIVE NAME THAT CANNOT BE RE-ATTACHED STAYS AS IT IS (2.9, found by the #93 allowlist's
+    ## gate). `None` means "outside the repository" to the caller, which collapses the name to its
+    ## basename, a step meant for ABSOLUTE names. A file deleted since the cached run is the
+    ## common case: `src/pkg/x.py` became `x.py`, so an incremental refresh's removal matched
+    ## nothing and the deleted file's functions survived. A relative name discloses nothing.
+    return _reattached(name, strip_dirs, repo_root) or name
 
 
 ## @brief Rewrite path table entries to be repo-root-relative.

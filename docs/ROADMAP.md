@@ -74,11 +74,22 @@ milestone comes first.
 |---|---|---|---|
 | #69 | per-path profiles (`guard.validate.paths`); a kernel-doc profile in the guard (index support since 2.0); patch-header validation; how a patch hunk changes the set of documented functions without a working-tree checkout (item 4) | landed | [69](proposals/69-guard-profiles.md) |
 
-## v2.9.0 — Reserved: grid fixes
+## v2.9.0 — Security fixes
 
-ONE grid is planned, run on 2.8. This milestone is used only IF that grid finds something that
+The fixes from the #93 security pass (owner Q/A 2026-12-02: fix every confirmed finding before the
+grid; the grid runs on 2.9; the grid-fix reserve moves to v2.10.0). Each finding gets a RED test
+that reproduces it, then its fix; the verified list goes into docs/SECURITY.md with its fix
+commits.
+
+| issue | item | status | proposal |
+|---|---|---|---|
+| #93 | security pass over the repository before the grid (owner 2026-12-01): every surface since the 1.1.0 audit (wiki hub, daemon, host tokens and transport, revision targets, 2.6–2.8 items), each SECURITY.md promise re-tested, supply chain and CI permissions; read-only independent reviewers, findings verified, fixes RED-first after owner review | approved | [93](proposals/93-security-pass.md) |
+
+## v2.10.0 — Reserved: grid fixes
+
+ONE grid is planned, run on 2.9. This milestone is used only IF that grid finds something that
 must be fixed before 3.0.0, and a second grid then measures the fixed code. Rows enter only from
-the #88 audit's findings. If it stays empty, the line goes straight from 2.8 to 3.0.0.
+the #88 audit's findings. If it stays empty, the line goes straight from 2.9 to 3.0.0.
 
 | issue | item | status | proposal |
 |---|---|---|---|
@@ -86,7 +97,7 @@ the #88 audit's findings. If it stays empty, the line goes straight from 2.8 to 
 
 ## v3.0.0 — Regrade
 
-An extended acceptance grid, run on the shared host after 2.8.0, with every question below its
+An extended acceptance grid, run on the shared host after 2.9.0, with every question below its
 target audited. The method follows [acceptance/DESIGN.md](../acceptance/DESIGN.md): the arms'
 briefs differ only in the tool sentence, both the judge and the graded model are pinned to dated
 ids (`acceptance/modelpin.py`), figures are reported per repository at the hypothesis level, cost
@@ -97,7 +108,6 @@ is counted in tokens, and nothing is reported as a verdict.
 | #86 | pre-registration: Sonnet and Haiku as graded models; self's MCP pinned to the graded commit; about a week of wall clock, with N fitted to it from a measured throughput dry run and recorded before generation | planned | — |
 | #87 | local-model arms, each with and without clew on the same model and driver: llama-server and entropic's engine (coordinated with that session, or sumac). Limited by time, not tokens. A stretch goal, feasibility spike first | planned | — |
 | #88 | audit of every question below its target hypothesis value: question construction, the answer as executed, the judge's grading | planned | — |
-| #93 | security pass over the repository before the grid (owner 2026-12-01): every surface since the 1.1.0 audit (wiki hub, daemon, host tokens and transport, revision targets, 2.6–2.8 items), each SECURITY.md promise re-tested, supply chain and CI permissions; read-only independent reviewers, findings verified, fixes RED-first after owner review | approved | [93](proposals/93-security-pass.md) |
 | #90 | live multi-session field soak on the release candidate (telemetry, never hypothesis figures): idle, moderate, heavy, cool-down; per session a real task run by Haiku with clew only, Haiku blended and Sonnet with shell only, each in its own worktree; one templated, sha-stamped document per session; self-judged notes plus a pinned judge | planned | — |
 
 Release criteria (owner, 2026-11-29). Each is measured and reported as a figure, and the owner

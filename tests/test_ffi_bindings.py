@@ -230,3 +230,33 @@ def test_a_binder_stated_as_an_option_reaches_the_reader(tmp_path: Path) -> None
     assert list(sqlite3.connect(db).execute("SELECT name, symbol FROM ffi_bindings")) == [
         ("foo", "c_foo")
     ]
+
+
+def test_an_indexed_file_missing_from_disk_is_skipped_not_fatal(tmp_path: Path) -> None:
+    """FOUND BY THE 2.9 GATE (clew#93 allowlist commit). On a warm rebuild after a file is
+    deleted, the index's file inventory can still name it, and `ingest_ffi_bindings` read every
+    named `.py` file unguarded: FileNotFoundError ended the whole build. The other layers that
+    walk the same inventory (filedocs, kerneldoc, licenses) skip an unreadable file.
+
+    @brief A named file that is not on disk is skipped; the readable one is still bound.
+    @return None.
+    @version 1
+    """
+    import sqlite3
+
+    from clew.ffibind import ingest_ffi_bindings
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "here.py").write_text('import ctypes\nlib = ctypes.CDLL("x")\nlib.real_fn(1)\n')
+    db = tmp_path / "x.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE path (name TEXT, type INTEGER)")
+    conn.executemany("INSERT INTO path VALUES (?, 1)", [("here.py",), ("gone.py",)])
+    conn.commit()
+    conn.close()
+    ingest_ffi_bindings(db, repo, None, ())
+    conn = sqlite3.connect(db)
+    files = {r[0] for r in conn.execute("SELECT * FROM ffi_bindings").fetchall()}
+    conn.close()
+    assert "gone.py" not in files
