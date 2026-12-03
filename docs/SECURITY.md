@@ -265,3 +265,6 @@ it was fixed. Fixes land RED-first, one class per commit.
   indexed and served. An INPUT entry now must resolve, from the Doxyfile's directory, inside the
   repository (a `docs/Doxyfile` naming `../src` still works); anything else is dropped and
   named, in doxygen's run and in the tree scan that mirrors it.
+- **One request for a new revision froze every session on a shared daemon** (medium). Resolving
+  `repo@rev` clones and checks out, and it ran on the server's event loop. It now runs in a
+  worker thread, with the request's grant carried into it.

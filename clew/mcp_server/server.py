@@ -1606,7 +1606,8 @@ class DocsDbServer:
     ## @return None.
     ## v7 (1.3.6): waits at most `_QUERY_LOCK_WAIT_SECONDS` behind another refresh.
     ## v8: notes the call; owes a fast-refreshed target its one full build (2.3)
-    ## @version 8
+    ## v9: resolve runs in a worker thread, off the event loop (2.9, #93 H3)
+    ## @version 9
     ## @req REQ-DDB-MCP-004
     async def _auto_refresh(self, target: str | None, sub_index: str | None = None) -> None:
         """WHY A QUERY BUILDS AT ALL. Reporting staleness and leaving the fix to the caller
@@ -1642,7 +1643,15 @@ class DocsDbServer:
         """
         self._note_call()
         try:
-            resolved = self.resolve_target(target, sub_index) if target else self._current_active()
+            ## OFF THE EVENT LOOP (2.9, #93 H3): resolving `repo@rev` clones and checks out (600 s
+            ## bounds), and done inline it froze every session on a shared daemon for the length
+            ## of one checkout. anyio carries the request's context (grant, project) into the
+            ## worker.
+            resolved = (
+                await anyio.to_thread.run_sync(self.resolve_target, target, sub_index)
+                if target
+                else self._current_active()
+            )
         except Exception:
             logger.debug(
                 "auto-refresh: %r (sub_index=%r) does not resolve to a target", target, sub_index
