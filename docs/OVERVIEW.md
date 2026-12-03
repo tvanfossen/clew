@@ -120,7 +120,9 @@ command-valued git key is refused (docs/SECURITY.md).
 Serving the host to remote clients (2.5, #71 part C). clew stays on loopback; a reverse proxy
 provides TLS and the public listener.
 - `clew-mcp --daemon --host --port 8765 [--unix /run/clew.sock]` runs a host daemon, which never
-  idles out.
+  idles out. Port 8765 (and the socket) take host tokens only. The host's own sessions reach the
+  daemon on a second, ephemeral loopback port that `daemon.json` names, the only one that takes the
+  local token (2.9), so the reverse proxy never forwards to it.
 - `clew host token add ci --repo proj` prints a token once; the host file keeps only its SHA-256.
 - A host token may call `dossier` and `search` on its repositories, named `proj` or `proj@rev`.
   Anything else is refused: other repositories as unknown, every other call before it reaches MCP.

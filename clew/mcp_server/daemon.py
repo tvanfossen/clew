@@ -253,10 +253,16 @@ class Gate:
     ## @param token The local bearer token.
     ## @param grants Host-token lookup, token -> Grant or None; None when not a host daemon.
     ## v3: keeps the token for the proof (2.9, #93 H4)
-    ## @version 3
+    ## v4: the local listener's port (2.9, #93 H8)
+    ## @version 4
     ## @utility
-    def __init__(self, manager: Any, token: str, grants: Any = None) -> None:
+    def __init__(
+        self, manager: Any, token: str, grants: Any = None, local_port: int | None = None
+    ) -> None:
         self.manager = manager
+        ## 2.9 (#93 H8): on a host daemon, the ONE listener that takes the local token. The
+        ## forwarded port (and a unix socket) take host tokens alone. None outside host mode.
+        self._local_port = local_port
         self._expected = f"Bearer {token}".encode()
         self._token = token.encode()
         self._grants = grants
@@ -269,7 +275,8 @@ class Gate:
     ## @return None.
     ## v3: answers the proxy's liveness challenge (2.9, #93 H4)
     ## v4: a host request's size arguments are clamped (2.9, #93 H9 b)
-    ## @version 4
+    ## v5: the local token only on the local listener (2.9, #93 H8)
+    ## @version 5
     ## @req REQ-DDB-MCP-001
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         """@brief Gate, scope, and hand to MCP. @return None."""
@@ -282,7 +289,7 @@ class Gate:
             await _plain(send, 404)
             return
         offered = dict(scope.get("headers") or []).get(b"authorization", b"")
-        if secrets.compare_digest(offered, self._expected):
+        if secrets.compare_digest(offered, self._expected) and self._local_listener(scope):
             await self._serve(scope, receive, send, _project(scope), None)
             return
         grant = self._grant(offered)
@@ -327,6 +334,18 @@ class Gate:
             }
         )
         await send({"type": "http.response.body", "body": body})
+
+    ## @brief Whether a request arrived on the listener that takes the local token (2.9, #93 H8).
+    ## @param scope ASGI scope (`server` is the listening address).
+    ## @return True outside host mode, or on the host daemon's local listener.
+    ## @version 1
+    ## @utility
+    def _local_listener(self, scope: dict[str, Any]) -> bool:
+        """@brief On the local listener. @return Bool."""
+        if self._local_port is None:
+            return True
+        server = scope.get("server") or ()
+        return len(server) == 2 and server[1] == self._local_port
 
     ## @brief The grant a bearer header carries, when this is a host daemon.
     ## @param offered The Authorization header.
@@ -482,7 +501,8 @@ async def run_daemon(
 ## @return None.
 ## v2: clew#89: daemon self-metrics: the daemon opens its metrics store
 ## v3: clew#71 part C: a host daemon binds its port (and socket) and accepts host tokens
-## @version 3
+## v4: a host daemon's second, local listener (2.9, #93 H8)
+## @version 4
 ## @utility
 async def _serve_locked(
     mcp: Any,
@@ -509,13 +529,27 @@ async def _serve_locked(
             allowed_hosts=["127.0.0.1:*", "localhost:*"], allowed_origins=[]
         ),
     )
-    gate = Gate(manager, token, grants=_host_grants(home) if host is not None else None)
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", host.port if host is not None else 0))
     listener.listen(64)
     sockets = [listener] + ([_unix_listener(host.unix)] if host is not None and host.unix else [])
+    ## 2.9 (#93 H8): a HOST daemon gets a second loopback listener for this machine's sessions.
+    ## daemon.json publishes it, and only it takes the local token; the fixed host port the
+    ## reverse proxy forwards (and the unix socket) take host tokens alone.
+    published = listener
+    if host is not None:
+        published = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        published.bind(("127.0.0.1", 0))
+        published.listen(64)
+        sockets.append(published)
+    gate = Gate(
+        manager,
+        token,
+        grants=_host_grants(home) if host is not None else None,
+        local_port=published.getsockname()[1] if host is not None else None,
+    )
     server = uvicorn.Server(uvicorn.Config(gate, log_level="warning", lifespan="off"))
-    _write_info(directory, listener.getsockname()[1], token)
+    _write_info(directory, published.getsockname()[1], token)
     ## A DAEMON HAS NO CLIENT PROCESS: it is detached on purpose, so no parent check applies.
     state._parent = None
     ## clew#89: the daemon, and only the daemon, counts its own use.

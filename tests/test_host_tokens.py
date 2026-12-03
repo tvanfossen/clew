@@ -98,7 +98,7 @@ def test_a_widened_token_file_is_refused(tmp_path: Path) -> None:
 
 
 def _call(
-    gate, body: dict | list | bytes, auth: bytes, method: str = "POST"
+    gate, body: dict | list | bytes, auth: bytes, method: str = "POST", server: tuple | None = None
 ) -> tuple[int, bytes, list]:  # noqa: ANN001
     """@brief One ASGI request through the gate. @return (status, body, what reached MCP)."""
     raw = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -123,6 +123,8 @@ def _call(
         "path": "/mcp",
         "method": method,
         "headers": [(b"authorization", auth)],
+        ## 2.9 (#93 H8): the listener the request arrived on, when a test names one.
+        **({"server": server} if server is not None else {}),
     }
     anyio.run(gate, scope, receive, send)
     status = next(m["status"] for m in sent if m["type"] == "http.response.start")
@@ -441,3 +443,62 @@ def test_a_grant_reply_names_repositories_not_host_paths(tmp_path: Path) -> None
     assert out["file"] == "alpha/src/a.c"
     assert out["revision_target"] == f"alpha@{sha}"
     assert str(home) not in json.dumps(out) and "<host>" in out["note"]
+
+
+def test_the_local_token_works_only_on_the_local_listener_of_a_host_daemon(tmp_path: Path) -> None:
+    """#93 H8 (2.9; owner Q/A 2026-12-03: a separate local listener). A `--host` daemon accepted
+    its unrestricted local token on the port the reverse proxy forwards, so a leaked local token
+    file was a network credential with every tool. A host daemon now has a second loopback
+    listener for this machine's sessions; the local token is accepted only there, and the
+    forwarded port takes host tokens alone.
+
+    @brief The local token is refused on the host port and accepted on the local one.
+    """
+    from clew.hosttokens import grant_for, issue
+    from clew.mcp_server.daemon import Gate
+
+    home = _host(tmp_path)
+    host_token = issue("ci", ["alpha"], home)
+    gate = Gate(None, "local", grants=lambda t: grant_for(t, home), local_port=5555)
+    host_port = ("127.0.0.1", 8765)
+    local_port = ("127.0.0.1", 5555)
+    assert _call(gate, _tool("index"), b"Bearer local", server=host_port)[0] == 401
+    assert _call(gate, _tool("index"), b"Bearer local", server=local_port)[0] == 200
+    assert (
+        _call(gate, _tool("dossier"), f"Bearer {host_token}".encode(), server=host_port)[0] == 200
+    )
+
+
+def test_a_host_daemon_publishes_its_local_listener_not_the_host_port(tmp_path: Path) -> None:
+    """@brief With `--host --port P`, daemon.json names a port other than P, so this machine's
+    proxies never reach the listener the reverse proxy forwards.
+    """
+    import socket
+    import sys
+    import time
+
+    from clew.mcp_server.daemon import daemon_dir, read_info
+
+    home = _host(tmp_path)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        host_port = probe.getsockname()[1]
+    env = {**os.environ, "CLEW_STATE_HOME": str(home), "CLEW_REFRESH_INTERVAL": "0"}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "clew.mcp_server", "--daemon", "--host", "--port", str(host_port)],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        info = None
+        for _ in range(200):
+            info = read_info(daemon_dir(home))
+            if info is not None:
+                break
+            time.sleep(0.1)
+        assert info is not None, proc.stderr.read() if proc.poll() is not None else "no daemon.json"
+        assert info.port != host_port
+    finally:
+        proc.terminate()
+        proc.wait(timeout=20)

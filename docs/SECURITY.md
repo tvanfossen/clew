@@ -333,3 +333,7 @@ it was fixed. Fixes land RED-first, one class per commit.
 - **The wiki hub's cookie reached every server on 127.0.0.1** (low to medium). Cookies do not
   isolate by port, so a `Path=/` cookie went to any local dev server, and two hubs overwrote each
   other's. Every hub URL is now under a random per-session prefix, and the cookie is scoped to it.
+- **A host daemon accepted its unrestricted local token on the forwarded port** (low). A leaked
+  local token file was then a network credential with every tool. A host daemon now has a second
+  loopback listener for the machine's own sessions, the only one that takes the local token; the
+  forwarded port and the unix socket take host tokens alone.
