@@ -546,7 +546,8 @@ def _cached_payload(harvester: Harvester, cache: IndexCache | None, sha: str | N
 ## @param cache Live index cache, or None.
 ## @param sha The file's content sha, or None.
 ## @return The harvested payload, or None when the file is not parseable.
-## @version 2
+## v3: a too-deep file is skipped and named, not fatal (2.9, #93 X8)
+## @version 3
 ## @utility
 def _parse_and_store(
     rel_path: str,
@@ -563,7 +564,11 @@ def _parse_and_store(
     parsed = _ast_parse_one_file(rel_path, abs_path, parser_cache)
     if parsed is None:
         return None
-    payload = harvester.harvest(parsed[0], parsed[1])
+    try:
+        payload = harvester.harvest(parsed[0], parsed[1])
+    except RecursionError:
+        _too_deep(rel_path)
+        return None
     if cache is not None and sha:
         _store_payload(cache, harvester, sha, payload)
     return payload
@@ -679,7 +684,8 @@ def _shareable_sha(rel_path: str, abs_path: Path, cache: IndexCache) -> str | No
 ## @param parser_cache Per-language parser memo.
 ## @param cache Live index cache.
 ## @param tally Mutated in place with the cached/computed/parsed counts.
-## @version 1
+## v2: a too-deep file is skipped and named, not fatal (2.9, #93 X8)
+## @version 2
 ## @utility
 def _shared_parse_one_file(
     rel_path: str,
@@ -713,9 +719,35 @@ def _shared_parse_one_file(
     if parsed is None:
         return
     tally.parsed += 1
-    for harvester in pending:
-        _store_payload(cache, harvester, sha, harvester.harvest(parsed[0], parsed[1]))
+    try:
+        payloads = [(h, h.harvest(parsed[0], parsed[1])) for h in pending]
+    except RecursionError:
+        _too_deep(rel_path)
+        return
+    for harvester, payload in payloads:
+        _store_payload(cache, harvester, sha, payload)
         tally.computed += 1
+
+
+## @brief Name a file skipped because its syntax tree is too deep to walk (2.9, #93 X8).
+## @param rel_path The file.
+## @return None.
+## @version 1
+## @utility
+def _too_deep(rel_path: str) -> None:
+    """ONE FILE, NOT THE BUILD. The AST walkers recurse in Python, and a file nested tens of
+    thousands deep (hostile or generated) raised RecursionError out of the harvest, ending the
+    whole build. That file is skipped, as an unparseable one already is, and named here, so its
+    absence is never silent. Every other error still fails the build, as before.
+
+    @brief Report a too-deep file.
+    @return None.
+    """
+    logger.warning(
+        "harvest: %s nests too deeply to walk (RecursionError); it is not indexed by the "
+        "syntax-tree layers",
+        rel_path,
+    )
 
 
 ## Per-worker state for the parallel shared parse, populated by `_worker_init` in each child.
@@ -746,7 +778,8 @@ def _worker_init(harvesters: list[Harvester]) -> None:
 ## @brief Parse one file in a worker and harvest every stage that asked for it.
 ## @param job (rel_path, absolute path as str, indices of the harvesters still needed).
 ## @return (rel_path, {harvester index: payload}) or (rel_path, None) when unparseable.
-## @version 2
+## v3: a too-deep file is skipped and named, not fatal (2.9, #93 X8)
+## @version 3
 ## @utility
 def _worker_parse(job: tuple[str, str, tuple[int, ...]]) -> tuple[str, dict[int, Any] | None]:
     """RETURNS PAYLOADS RATHER THAN WRITING THEM. Every cache write stays in the parent, so there
@@ -759,6 +792,10 @@ def _worker_parse(job: tuple[str, str, tuple[int, ...]]) -> tuple[str, dict[int,
     payloads and leave a quietly under-populated index — the failure shape this repository has
     recorded more than any other.
 
+    ONE EXCEPTION, NAMED (2.9, #93 X8): a RecursionError from a file too deep to walk is that
+    file's property, not a defect in the pipeline. It is skipped and named by `_too_deep`, as an
+    unparseable file already is, so one file cannot end the whole build.
+
     @brief Parse and harvest one file inside a pool worker.
     @version 2
     """
@@ -767,7 +804,11 @@ def _worker_parse(job: tuple[str, str, tuple[int, ...]]) -> tuple[str, dict[int,
     if parsed is None:
         return rel_path, None
     harvesters = _WORKER["harvesters"]
-    return rel_path, {i: harvesters[i].harvest(parsed[0], parsed[1]) for i in pending}
+    try:
+        return rel_path, {i: harvesters[i].harvest(parsed[0], parsed[1]) for i in pending}
+    except RecursionError:
+        _too_deep(rel_path)
+        return rel_path, None
 
 
 ## @brief Decide which files need parsing and for which stages, without parsing anything.

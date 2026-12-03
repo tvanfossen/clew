@@ -386,14 +386,16 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @return None.
     ## v2: `/api/`, `/events`, `/live.js` (P4c-2a).
     ## v3: wiki comments (2.1, owner Q/A 2026-11-24)
-    ## @version 3
+    ## v4: token compared as bytes (2.9, #93 I8)
+    ## @version 4
     ## @utility
     def do_GET(self) -> None:  # noqa: N802 — the http.server spelling
         """@brief GET. @return None."""
         parts = urlsplit(self.path)
         token = (parse_qs(parts.query).get("t") or [""])[0]
         cookie = self._cookie()
-        if not secrets.compare_digest(token or cookie, self.owner.token):
+        ## Bytes, not str (2.9, #93 I8): a non-ASCII `?t=` or cookie raised TypeError mid-request.
+        if not secrets.compare_digest((token or cookie).encode(), self.owner.token.encode()):
             self._send(403, "<p>This page needs the session's link.</p>")
             return
         path = unquote(parts.path)
@@ -439,7 +441,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @brief Why a POST is refused, or None when it may be read.
     ## @return (status, reason), or None.
     ## v2: trace is a JSON POST; a GET is refused (2.9, #93 I2)
-    ## @version 2
+    ## v3: cookie compared as bytes (2.9, #93 I8)
+    ## @version 3
     ## @utility
     def _post_refusal(self) -> tuple[int, str] | None:
         """@brief POST checks. @return Refusal or None."""
@@ -447,7 +450,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         checks = (
             (
-                not secrets.compare_digest(self._cookie(), self.owner.token),
+                not secrets.compare_digest(self._cookie().encode(), self.owner.token.encode()),
                 403,
                 "needs the session",
             ),

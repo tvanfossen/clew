@@ -806,7 +806,8 @@ class TargetRegistry:
     ## @param data The loaded registry mapping, mutated in place.
     ## @param key The entry to remove.
     ## @return None.
-    ## @version 2
+    ## v3: a row naming the state root itself is refused (2.9, #93 I8)
+    ## @version 3
     ## @utility
     def _discard(self, data: dict[str, dict[str, str]], key: str) -> None:
         """SHARED BY BOTH REMOVERS so a directory-deleting rule lives once. The containment
@@ -832,7 +833,9 @@ class TargetRegistry:
         record = data.pop(key)
         db_dir = Path(record.get("db_path", "")).parent.resolve()
         home = self.home.resolve()
-        if db_dir != home and home not in db_dir.parents:
+        ## 2.9 (#93 I8): `db_dir == home` (a row naming the state root itself) is refused too;
+        ## the old test let it through to `rmtree(home)`.
+        if home not in db_dir.parents:
             logger.error(
                 "registry: entry %r names %s, which resolves OUTSIDE the state root %s — "
                 "refusing to delete it. The registry row was edited or written by something "

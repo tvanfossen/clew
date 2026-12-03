@@ -306,3 +306,12 @@ it was fixed. Fixes land RED-first, one class per commit.
 - **A commit force-pushed away upstream could still be served to a token holder** (low to
   medium). It survives in a host clone until gc, and a short-sha probe found it. Under a grant, a
   revision must now be reachable from one of the clone's refs.
+- **One deeply nested source file ended the whole build** (low). The syntax-tree walkers
+  recurse, and a file nested tens of thousands deep raised RecursionError. That file is now
+  skipped and named in a warning; the build completes.
+- **Three info-level hardenings.**
+  - `protocol.ext.allow` is now disarmed as `never`; the empty value it had is invalid, so git
+    refused `ext::` only by failing.
+  - Removing a registry record that names the state root itself no longer deletes the root.
+  - The hub compares its token as bytes, so a non-ASCII token is refused rather than crashing the
+    request.

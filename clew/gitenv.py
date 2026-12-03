@@ -85,6 +85,11 @@ GIT_COMMAND_VALUED_KEYS: tuple[str, ...] = (
     "protocol.ext.allow",
 )
 
+## THE KEYS WHOSE DISARMED VALUE IS NOT EMPTY. `core.hooksPath` empty falls back to the repository's
+## own hooks directory. `protocol.ext.allow` empty is an INVALID value (2.9, #93 X9): git
+## refused `ext::` only by exiting on the config error, so it is named `never`.
+_DISARMED_VALUE: dict[str, str] = {"core.hooksPath": "/dev/null", "protocol.ext.allow": "never"}
+
 
 ## @brief One git argv with every command-valued configuration key disarmed.
 ## @param args The git arguments this call needs, without the leading `git`.
@@ -118,13 +123,14 @@ def git_argv(*args: str) -> list[str]:
 
 ## @brief `git` plus the fixed list of command-valued keys, disarmed.
 ## @return The argv prefix.
-## @version 1
+## v2: protocol.ext.allow disarmed as never (2.9, #93 X9)
+## @version 2
 ## @utility
 def _fixed_prefix() -> list[str]:
     """@brief The fixed disarming prefix. @return Argv."""
     prefix: list[str] = ["git"]
     for key in GIT_COMMAND_VALUED_KEYS:
-        prefix.extend(["-c", f"{key}=/dev/null" if key == "core.hooksPath" else f"{key}="])
+        prefix.extend(["-c", f"{key}={_DISARMED_VALUE.get(key, '')}"])
     return prefix
 
 
