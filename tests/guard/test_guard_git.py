@@ -120,7 +120,15 @@ class TestGetStagedDiff:
         assert calls[0][0] == "git" and "core.fsmonitor=" in calls[0]
         # round 3, P6c: `--no-ext-diff` follows `diff`. Without it the hardened argv's empty
         # `diff.external=` made git run "" and every diff failed (impact read `[]`).
-        assert calls[0][-6:] == ["diff", "--no-ext-diff", "--cached", "-U0", "--", "src/main.c"]
+        assert calls[0][-7:] == [
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--cached",
+            "-U0",
+            "--",
+            "src/main.c",
+        ]  # SPEC CHANGED (2.9, #93 X1): --no-textconv added
 
 
 class TestGetDiff:
@@ -138,7 +146,15 @@ class TestGetDiff:
         assert calls[0][0] == "git" and "core.fsmonitor=" in calls[0]
         # round 3, P6c: `--no-ext-diff` follows `diff`. Without it the hardened argv's empty
         # `diff.external=` made git run "" and every diff failed (impact read `[]`).
-        assert calls[0][-6:] == ["diff", "--no-ext-diff", "-U0", "HEAD~3..HEAD", "--", "src/main.c"]
+        assert calls[0][-7:] == [
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-U0",
+            "HEAD~3..HEAD",
+            "--",
+            "src/main.c",
+        ]  # SPEC CHANGED (2.9, #93 X1): --no-textconv added
 
 
 class TestGetChangedLinesForFile:

@@ -31,7 +31,12 @@ bug worth reporting:
 - **No subprocess inherits a git or Kconfig override.** A repository's own `.git/config`
   cannot name a command git will run, in the pipeline or in the gate (a diff-family command
   also carries `--no-ext-diff`: the empty `diff.external=` alone made git try to run `""`, so
-  every diff failed and the gate's impact report was silently empty before 2.0.0); a `Kconfig` is parsed in
+  every diff failed and the gate's impact report was silently empty before 2.0.0). Since 2.9.0
+  that includes the repository's own filter and diff DRIVERS (`filter.<name>.clean` / `smudge` /
+  `process`, `diff.<name>.textconv` / `command`), which no fixed list can name: each call reads
+  the repository's local and worktree config for them and blanks each one, and diff-family
+  commands carry `--no-textconv`. A driver the operator configures globally (git-lfs) is left
+  alone. A `Kconfig` is parsed in
   a minimal environment where `$(shell,…)` is refused and recorded rather than executed.
   ONE EXCEPTION (2.5, owner Q/A 2026-12-01): a shared host's `clew host add` / `clew host fetch`
   leave `core.sshCommand` and `credential.helper` to the operator's own config, so ssh and private
@@ -221,3 +226,11 @@ it was fixed. Fixes land RED-first, one class per commit.
   each of those keys. Measured on the four acceptance repositories: 0 call edges lost or gained.
   **Anyone who indexed an untrusted repository's Doxyfile with clew 2.8.x or earlier on doxygen
   newer than 1.9.8 should assume command execution was possible.**
+- **A repository's own git filter and textconv drivers still ran commands** (high). The 1.1.0
+  fix disarmed a fixed list of keys; a filter or diff driver is keyed by a name the repository's
+  `.gitattributes` chooses, so `git status` (every build) and the gate's `git diff` / `git add`
+  ran a repository-defined clean filter or textconv. Each git call now reads the repository's
+  local config for those keys and blanks them (measured: 3.0 ms added per git call), and
+  diff-family commands carry `--no-textconv`. **Anyone who indexed, or ran the gate in, an
+  untrusted repository whose `.git` directory came with it (a tarball, a copied checkout)
+  should assume command execution was possible.**

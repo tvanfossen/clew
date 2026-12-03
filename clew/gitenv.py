@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,8 @@ GIT_COMMAND_VALUED_KEYS: tuple[str, ...] = (
 ## @param args The git arguments this call needs, without the leading `git`.
 ## @return The full argv to hand to `subprocess.run`.
 ## v2: `--no-ext-diff` on diff-family commands; `diff.external=` alone made git run "".
-## @version 2
+## v3: the repository's own filter/diff driver keys are read and blanked (2.9, #93 X1)
+## @version 3
 ## @req REQ-DDB-CONFIG-001
 def git_argv(*args: str) -> list[str]:
     """THE SINGLE PLACE THE RULE LIVES, so a new git call site inherits the defence instead of
@@ -104,11 +106,80 @@ def git_argv(*args: str) -> list[str]:
     @brief Build a git argv that cannot run commands from the inspected tree's config.
     @return The argv, ready for subprocess.
     """
-    disarmed: list[str] = ["git"]
-    for key in GIT_COMMAND_VALUED_KEYS:
-        disarmed.extend(["-c", f"{key}=/dev/null" if key == "core.hooksPath" else f"{key}="])
+    disarmed = _fixed_prefix()
+    ## 2.9 (#93 X1): the inspected repository's own filter and diff DRIVERS. They are keyed by a
+    ## name its `.gitattributes` chooses, so no fixed list can name them; they are read from its
+    ## local config and each blanked.
+    for key in repository_driver_keys(_target_dir(args)):
+        disarmed.extend(["-c", f"{key}="])
     disarmed.extend(_no_ext_diff(list(args)))
     return disarmed
+
+
+## @brief `git` plus the fixed list of command-valued keys, disarmed.
+## @return The argv prefix.
+## @version 1
+## @utility
+def _fixed_prefix() -> list[str]:
+    """@brief The fixed disarming prefix. @return Argv."""
+    prefix: list[str] = ["git"]
+    for key in GIT_COMMAND_VALUED_KEYS:
+        prefix.extend(["-c", f"{key}=/dev/null" if key == "core.hooksPath" else f"{key}="])
+    return prefix
+
+
+## The per-driver keys git runs as commands: a filter's clean / smudge / long-running process,
+## and a diff driver's textconv and external command.
+_DRIVER_PATTERN = r"^(filter\..+\.(clean|smudge|process)|diff\..+\.(textconv|command))$"
+
+
+## @brief The command-valued filter and diff driver keys a repository's OWN config sets.
+## @param repo The directory git runs in.
+## @return Key names from the local and worktree scopes (never the operator's global ones).
+## @version 1
+## @req REQ-DDB-CONFIG-001
+def repository_driver_keys(repo: str) -> list[str]:
+    """`git config` READS configuration and runs nothing, so asking it is safe in a hostile tree.
+    Only the LOCAL and WORKTREE scopes are taken: a driver the operator configured globally
+    (git-lfs, typically) is the operator's choice and keeps working. A repository that is not a
+    git work tree, or a git too old for `--show-scope`, answers nothing, and the fixed list
+    still applies.
+
+    @brief Read the repository's driver keys.
+    @return Keys.
+    """
+    try:
+        ## THE FIXED PREFIX, so this read is disarmed like every other call, without recursing.
+        argv = [*_fixed_prefix(), "-C", repo, "config", "--show-scope", "--name-only"]
+        done = subprocess.run(
+            [*argv, "--get-regexp", _DRIVER_PATTERN],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=git_env(),
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    keys = []
+    for line in done.stdout.splitlines():
+        scope, _, key = line.partition("\t")
+        if scope in ("local", "worktree") and key:
+            keys.append(key)
+    return keys
+
+
+## @brief The directory a git argv runs in: its `-C` argument, else the current directory.
+## @param args The git arguments.
+## @return The directory.
+## @version 1
+## @utility
+def _target_dir(args: tuple[str, ...]) -> str:
+    """@brief The -C directory. @return Path text."""
+    for i, arg in enumerate(args[:-1]):
+        if arg == "-C":
+            return args[i + 1]
+    return "."
 
 
 ## The porcelain commands that run an external diff program when one is configured.
@@ -152,7 +223,8 @@ _EXT_DIFF_COMMANDS = frozenset(("diff", "log", "show"))
 ## @brief Insert `--no-ext-diff` after a diff-family subcommand.
 ## @param args The git arguments.
 ## @return The arguments, with the flag after `diff`, `log` or `show`.
-## @version 1
+## v2: --no-textconv too (2.9, #93 X1)
+## @version 2
 ## @req REQ-DDB-CONFIG-001
 def _no_ext_diff(args: list[str]) -> list[str]:
     """`-c diff.external=` ALONE BREAKS DIFF: git runs the empty string as the program (found
@@ -168,7 +240,8 @@ def _no_ext_diff(args: list[str]) -> list[str]:
     while i < len(args) and args[i].startswith("-"):
         i += 2 if args[i] in ("-C", "-c") else 1
     if i < len(args) and args[i] in _EXT_DIFF_COMMANDS:
-        return [*args[: i + 1], "--no-ext-diff", *args[i + 1 :]]
+        ## 2.9 (#93 X1): `--no-textconv` too; `--no-ext-diff` does not stop a textconv driver.
+        return [*args[: i + 1], "--no-ext-diff", "--no-textconv", *args[i + 1 :]]
     return args
 
 
