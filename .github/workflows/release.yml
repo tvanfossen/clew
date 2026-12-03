@@ -56,28 +56,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
+        # 2.9 (clew#93 S3): `branch=main` matches a run's head_branch, which a fork's pull request
+        # from a branch named `main` also has (running its own copy of ci.yml). Only a PUSH run of
+        # THIS repository counts.
         run: |
-          green=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&status=success" -q '.total_count')
+          green=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&event=push&status=success" \
+            -q "[.workflow_runs[] | select(.head_repository.full_name == \"$REPO\")] | length")
           if [ "${green:-0}" -lt 1 ]; then
-            echo "::error::no successful CI run on main for $SHA; push the commit to main and wait for CI before tagging"
+            echo "::error::no successful CI push run on main for $SHA in $REPO; push the commit to main and wait for CI before tagging"
             exit 1
           fi
           echo "CI passed on main for $SHA ($green run(s))"
 
-  publish:
-    name: build + publish to PyPI
+  # 2.9 (clew#93 S1): THE BUILD HOLDS NO PUBLISHING IDENTITY. It used to run in the job with
+  # `id-token: write`, installing `build` and `twine` unpinned and building with an unbounded
+  # `hatchling`, so a compromised release of any of them could mint the OIDC token and publish as
+  # clew-trace. The build runs here with exact pins; `publish` only downloads `dist/`.
+  build:
+    name: build sdist + wheel
     needs: gate
     runs-on: ubuntu-24.04
-    # A publish that hangs holds an OIDC-scoped credential open; fail fast instead.
     timeout-minutes: 15
-    environment:
-      name: pypi
-      url: https://pypi.org/p/clew-trace
     permissions:
-      # The ONLY elevated permission needed, and the whole point of the OIDC
-      # flow: it lets the job request an identity token. There is no
-      # `secrets.PYPI_API_TOKEN` anywhere in this file by design.
-      id-token: write
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,7 +88,7 @@ jobs:
 
       - name: Build sdist + wheel
         run: |
-          python -m pip install --upgrade build twine
+          python -m pip install build==1.6.0 twine==7.0.0
           python -m build
 
       - name: Refuse to publish if the tag and the package version disagree
@@ -108,6 +108,33 @@ jobs:
 
       - name: Validate distribution metadata
         run: twine check --strict dist/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: publish to PyPI
+    needs: build
+    runs-on: ubuntu-24.04
+    # A publish that hangs holds an OIDC-scoped credential open; fail fast instead.
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/clew-trace
+    permissions:
+      # The ONLY elevated permission needed, and the whole point of the OIDC
+      # flow: it lets the job request an identity token. There is no
+      # `secrets.PYPI_API_TOKEN` anywhere in this file by design. This job runs
+      # no code of its own: two pinned actions, nothing installed.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
 
       - name: Publish to PyPI (Trusted Publishing — no token)
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

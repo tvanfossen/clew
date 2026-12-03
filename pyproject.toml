@@ -1,5 +1,6 @@
 [build-system]
-requires = ["hatchling"]
+## 2.9 (clew#93 S1): the build backend is pinned, as the release build's own tooling is.
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]

@@ -280,3 +280,9 @@ it was fixed. Fixes land RED-first, one class per commit.
   (medium). Doxygen already refused it, but the tree walk took file symlinks in, so those layers
   indexed outside files' names and comments under in-repository paths. The walk now drops a
   symlink that resolves outside the repository, named in a warning; every harvester inherits it.
+- **The release build ran unpinned tooling while holding the PyPI publishing identity** (medium).
+  `build`, `twine` and the `hatchling` backend were installed at whatever version was newest,
+  in the job with `id-token: write`. The build now runs in its own job with exact pins and no
+  identity; the publishing job only downloads the built files and runs the pinned publish
+  action. The release gate also counted a fork pull request's CI run from a branch named
+  `main`; it now counts only push runs of this repository (low).
