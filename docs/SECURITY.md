@@ -296,3 +296,13 @@ it was fixed. Fixes land RED-first, one class per commit.
   manifests and `enrich` are now contained to the repository, as `doxyfile:` always was. A path a
   caller passes as an option is the operator's own and is unchanged; pinned external catalogs
   in sibling checkouts are a designed feature and are unchanged.
+- **Three lower findings in the export, the hook and the wiki action** (low).
+  - The Azure CLI reads a file for any argument starting with `@`, and catalog text reached
+    those arguments; such a value is now refused before `az` runs.
+  - The hook's tally files in the shared temporary directory followed a planted symlink and
+    truncated its target; they are now opened without following links, at 0600.
+  - The wiki GitHub Action pasted its `version` input into script text; it now arrives through
+    the environment like every other input.
+- **A commit force-pushed away upstream could still be served to a token holder** (low to
+  medium). It survives in a host clone until gc, and a short-sha probe found it. Under a grant, a
+  revision must now be reachable from one of the clone's refs.

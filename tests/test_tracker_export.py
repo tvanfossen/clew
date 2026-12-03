@@ -246,3 +246,35 @@ def test_ado_refuses_a_label_that_would_break_the_query() -> None:
 
     with pytest.raises(ValueError, match="label"):
         AdoTracker("https://dev.azure.com/o", "p", label="a' OR 1=1 --")
+
+
+def test_an_ado_argument_value_starting_with_at_is_refused_before_az_runs() -> None:
+    """#93 S5 (2.9). The Azure CLI reads a FILE for any argument value that starts with `@`, and a
+    requirement id or title from the catalog reached `--title`: a catalog entry `@/proc/self/environ`
+    would have put that file's contents in a work item, or in a CI log through the error text.
+    Every `az` value starting with `@` is refused, before the CLI runs.
+
+    @brief An @-prefixed value never reaches az.
+    @return None.
+    @version 1
+    """
+    import pytest
+
+    from clew.tracker import AdoTracker, Existing, Item
+
+    calls: list[list[str]] = []
+    tracker = AdoTracker(
+        "https://dev.azure.com/o", "p", runner=lambda argv: calls.append(argv) or ""
+    )
+    for action in (
+        lambda: tracker.create(Item("@/proc/self/environ", "@/proc/self/environ x", "body")),
+        lambda: tracker.update(
+            Existing("1", "REQ-1", "t", "b", True), Item("REQ-1", "@/etc/hostname", "body")
+        ),
+        lambda: tracker.close(
+            Existing("1", "@/etc/hostname", "t", "b", True), "@/etc/hostname removed"
+        ),
+    ):
+        with pytest.raises(ValueError, match="@"):
+            action()
+    assert calls == []

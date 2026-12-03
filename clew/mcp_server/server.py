@@ -149,7 +149,7 @@ from .descriptions import load_descriptions
 from .freshness import code_identity, notices, refused, stale_code_refusal
 from .priority import run_low_priority
 from .routing import RepoIndexes, repo_indexes, unbuilt_refusal
-from .revisions import revision_target, split_revision
+from .revisions import reachable, resolve_commit, revision_target, split_revision
 from .state import (
     PROJECT_DIR_ENV,
     ROOTS_DEPRECATED_IN,
@@ -315,6 +315,20 @@ def registry_wide_target_error(
         f"Refusing rather than ignoring it, because this action {reason} "
         f"Routing actions: {', '.join(sorted(TARGET_ROUTING_ACTIONS))}."
     )
+
+
+## @brief Whether a revision a grant names resolves to a commit some ref reaches (2.9, #93 H5).
+## @param clone The host clone.
+## @param rev The revision as asked.
+## @return True only when it resolves and is reachable.
+## @version 1
+## @utility
+def _granted_revision(clone: Path, rev: str) -> bool:
+    """@brief A reachable revision. @return Allowed."""
+    try:
+        return reachable(clone, resolve_commit(clone, rev))
+    except RuntimeError:
+        return False
 
 
 ## @brief The refusal a host token gets for any target outside its grant (clew#71 part C).
@@ -2301,7 +2315,8 @@ class DocsDbServer:
     ## @param sub_index A part of it, or None.
     ## @return Its Target.
     ## v2: an undeclared sub_index is refused under a grant (2.9, #93 H1/H2)
-    ## @version 2
+    ## v3: a revision must be reachable from a ref (2.9, #93 H5)
+    ## @version 3
     ## @req REQ-DDB-MCP-001
     def _granted(self, target: str, sub_index: str | None) -> Target:
         """ONE REFUSAL FOR EVERYTHING OUTSIDE THE GRANT: a repository the host keeps but the token
@@ -2324,6 +2339,11 @@ class DocsDbServer:
         ## its own revisions root and keep-5 budget, so a token holder could make the host check
         ## out and build without bound (H1). Refused here, before anything is registered or built.
         if sub_index is not None and sub_index not in _buildable_sub_indexes(clones[repo]):
+            raise RuntimeError(granted_unknown(target, grant))
+        ## #93 H5 (2.9): a revision must be one a ref reaches. A commit force-pushed away upstream
+        ## survives in the clone until gc, and a 4-hex prefix finds it. Its own error would name the
+        ## clone's path on the host, so every failure here is the grant's one message.
+        if rev is not None and not _granted_revision(clones[repo], rev):
             raise RuntimeError(granted_unknown(target, grant))
         local = str(clones[repo]) + (f"@{rev}" if rev is not None else "")
         reset = REQUEST_GRANT.set(None)

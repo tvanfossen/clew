@@ -58,3 +58,15 @@ def test_the_gate_counts_only_push_runs_of_this_repository() -> None:
     """@brief The gate's query names `event=push` and filters on the head repository."""
     run = "\n".join(step.get("run", "") for step in _jobs()["gate"]["steps"])
     assert "event=push" in run and "head_repository.full_name" in run
+
+
+def test_the_wiki_action_pastes_no_input_into_a_script() -> None:
+    """#93 S8 (2.9): `${{ inputs.version }}` was interpolated straight into a `run:` script, so a
+    caller wiring an untrusted value into it injected shell. Every input reaches a script through
+    `env:`.
+
+    @brief No `${{ inputs.* }}` in a run: block of the wiki action.
+    """
+    action = yaml.safe_load((ROOT / ".github" / "actions" / "wiki" / "action.yml").read_text())
+    for step in action["runs"]["steps"]:
+        assert "${{ inputs." not in step.get("run", ""), step.get("name")

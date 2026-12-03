@@ -52,13 +52,16 @@ runs:
       shell: bash
       env:
         CLEW_INSTALL_FROM: ${{ inputs.install-from }}
+        ## 2.9 (clew#93 S8): through the environment, like every other input, never pasted
+        ## into the script text.
+        CLEW_VERSION: ${{ inputs.version }}
       run: |
         sudo apt-get update -q
         sudo apt-get install -y -q --no-install-recommends doxygen
         if [ -n "$CLEW_INSTALL_FROM" ]; then
           python -m pip install --quiet "$CLEW_INSTALL_FROM[wiki]"
         else
-          python -m pip install --quiet "clew-trace[wiki]==${{ inputs.version }}"
+          python -m pip install --quiet "clew-trace[wiki]==$CLEW_VERSION"
         fi
     - name: Index the checkout
       shell: bash

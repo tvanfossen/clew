@@ -73,7 +73,13 @@ def test_the_composite_action_builds_the_wiki_at_this_release() -> None:
     assert inputs["version"]["default"] == _version()
     assert {"format", "flavor", "out", "config", "audience"} <= set(inputs)
     runs = "\n".join(str(s.get("run", "")) for s in action["runs"]["steps"])
-    assert "clew-trace[wiki]==${{ inputs.version }}" in runs
+    ## SPEC CHANGED (2.9, clew#93 S8): the version arrives through the step's environment, never
+    ## pasted into the script text; the property (install the input's version) is unchanged.
+    install = next(
+        s for s in action["runs"]["steps"] if "clew-trace[wiki]==" in str(s.get("run", ""))
+    )
+    assert install["env"]["CLEW_VERSION"] == "${{ inputs.version }}"
+    assert "clew-trace[wiki]==$CLEW_VERSION" in runs
     assert "clew wiki build" in runs and "--format" in runs
     assert "site" in action["outputs"]
 

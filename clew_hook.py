@@ -736,10 +736,32 @@ def _tally(suffix: str) -> int:
 
 
 ##
+# @brief Open a tally file for writing without following a symlink (2.9, #93 S6).
+# @param path The tally path, in the shared temporary directory.
+# @param append Append (a tally) rather than truncate (a reset).
+# @return A binary file object.
+# @version 1
+# @utility
+def _open_tally(path: str, append: bool):  # noqa: ANN202
+    """THE TALLIES LIVE IN A SHARED TEMPORARY DIRECTORY, and `open(path, "wb")` follows a symlink
+    another local user planted there: the victim's next tool call truncated whatever file it
+    pointed at. `O_NOFOLLOW` refuses the link (the caller's own `except` swallows the error), and a
+    file this creates is 0600.
+
+    @brief Open a tally without following links.
+    @return File object.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if append else os.O_TRUNC)
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    return os.fdopen(os.open(path, flags, 0o600), "ab" if append else "wb")
+
+
+##
 # @brief Record one event of a kind for this session.
 # @param suffix Which tally to append to.
 # @return None.
-# @version 1
+# v2: tally opened without following a symlink (2.9, #93 S6)
+# @version 2
 # @utility
 def _record(suffix: str) -> None:
     """@brief Append one byte to a tally, ignoring any failure.
@@ -747,7 +769,7 @@ def _record(suffix: str) -> None:
     @version 1
     """
     try:
-        with open(_marker_path() + suffix, "ab") as handle:
+        with _open_tally(_marker_path() + suffix, append=True) as handle:
             handle.write(b".")
     except Exception:
         pass
@@ -757,7 +779,8 @@ def _record(suffix: str) -> None:
 # @brief Clear a tally, so pressure can fall as well as rise.
 # @param suffix Which tally to clear.
 # @return None.
-# @version 1
+# v2: tally opened without following a symlink (2.9, #93 S6)
+# @version 2
 # @utility
 def _clear(suffix: str) -> None:
     """THE DECAY THE POLICY WAS MISSING. Without it the tally is monotonic and the loudest tier is
@@ -774,7 +797,7 @@ def _clear(suffix: str) -> None:
     @version 1
     """
     try:
-        with open(_marker_path() + suffix, "wb"):
+        with _open_tally(_marker_path() + suffix, append=False):
             pass
     except Exception:
         pass
@@ -899,7 +922,8 @@ def _comments_payload(waiting: int) -> str:
 ##
 # @brief The comment note when the waiting count changed since it was last said, else None.
 # @return The JSON reply, or None.
-# @version 1
+# v2: tally opened without following a symlink (2.9, #93 S6)
+# @version 2
 # @utility
 def _comment_note() -> str | None:
     """SAID ONCE PER CHANGE. The session tally's SIZE is the count last announced (the same
@@ -914,7 +938,7 @@ def _comment_note() -> str | None:
     if waiting == _tally(_COMMENTS_SUFFIX):
         return None
     try:
-        with open(_marker_path() + _COMMENTS_SUFFIX, "wb") as handle:
+        with _open_tally(_marker_path() + _COMMENTS_SUFFIX, append=False) as handle:
             handle.write(b"." * waiting)
     except Exception:
         return None

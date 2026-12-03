@@ -86,6 +86,24 @@ def _git(cwd: Path, *args: str, timeout: float = GIT_TIMEOUT_SECONDS) -> tuple[i
     return done.returncode, done.stdout.strip(), done.stderr.strip()
 
 
+## @brief Whether any ref of the repository reaches a commit (2.9, #93 H5).
+## @param repo The repository.
+## @param sha A full commit sha.
+## @return True when a branch, remote branch or tag contains it.
+## @version 1
+## @utility
+def reachable(repo: Path, sha: str) -> bool:
+    """A FORCE-PUSHED-AWAY COMMIT STAYS IN THE OBJECT STORE until gc, and `rev-parse` resolves
+    it; a host must not serve it to a token holder. `for-each-ref --contains` asks git which refs
+    reach it, running nothing.
+
+    @brief Reachability.
+    @return Reached.
+    """
+    code, out, _ = _git(repo, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)")
+    return code == 0 and bool(out.strip())
+
+
 ## @brief The full commit a revision names in a repository.
 ## @param repo The repository.
 ## @param rev A branch, tag or (short) sha.

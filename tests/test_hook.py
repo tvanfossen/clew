@@ -1531,3 +1531,47 @@ def test_the_hook_and_the_store_share_the_pending_key(tmp_path: Path) -> None:
     repo.mkdir()
     assert hook._comment_key(str(repo)) == pending_key(str(repo))
     assert hook._comment_key(str(repo / "..")) == pending_key(str(repo / ".."))
+
+
+def test_a_planted_symlink_at_a_tally_path_is_not_followed(tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    """#93 S6 (2.9): the tallies live in the shared temp directory, and `open(..., "wb")` followed
+    a symlink planted at the tally's (guessable) path. The reviewer reproduced a same-user
+    truncation of the link's target. The tally write now refuses the link; the target is untouched.
+
+    @brief A symlinked tally path does not truncate its target.
+    @return None.
+    @version 1
+    """
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep this text")
+    temp = tmp_path / "t"
+    temp.mkdir()
+    hook = Path(__file__).resolve().parents[1] / "clew_hook.py"
+    env = {"TMPDIR": str(temp), "CLAUDE_CODE_SESSION_ID": "abc", "PATH": "/usr/bin:/bin"}
+    ## Learn the tally names this hook uses, then plant a link at each.
+    subprocess.run(
+        [sys.executable, str(hook), "--used"],
+        env=env,
+        input="{}",
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    tallies = sorted(temp.iterdir())
+    assert tallies, "the hook wrote no tally to learn the path from"
+    for tally in tallies:
+        tally.unlink()
+        tally.symlink_to(victim)
+    subprocess.run(
+        [sys.executable, str(hook), "--used"],
+        env=env,
+        input="{}",
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert victim.read_text() == "keep this text"

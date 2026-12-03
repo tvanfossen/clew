@@ -365,3 +365,47 @@ def test_a_grant_refuses_a_sub_index_the_repository_does_not_declare(tmp_path: P
         REQUEST_GRANT.reset(reset)
     assert len(registry.targets()) == before
     assert not (home / "revisions").exists() or not any((home / "revisions").iterdir())
+
+
+def test_a_grant_refuses_a_commit_no_ref_reaches(tmp_path: Path) -> None:
+    """#93 H5 (2.9). `rev-parse --verify <rev>^{commit}` accepts any object the clone holds,
+    including a commit force-pushed away upstream that survives until gc, and a 4-hex prefix finds
+    one. The reviewer built an index of a scrubbed commit holding a leaked key. Under a grant, a
+    revision must now be reachable from one of the clone's refs; anything else is refused by the
+    grant's one message.
+
+    @brief An unreachable commit is not served to a token holder; a reachable one is.
+    """
+    from clew.hostrepos import host_repos
+    from clew.hosttokens import Grant
+    from clew.mcp_server import state as st
+    from clew.mcp_server.server import REQUEST_GRANT, build_server
+
+    home = _host(tmp_path)
+    _mcp, server = build_server(st.TargetRegistry(home))
+    clone = host_repos(home)["alpha"]
+    head = _git(clone, "rev-parse", "HEAD")
+    tree = _git(clone, "rev-parse", "HEAD^{tree}")
+    ## A commit the clone holds that no ref reaches, as a force-push leaves behind.
+    orphan = subprocess.run(
+        git_argv("-C", str(clone), "commit-tree", tree, "-p", head, "-m", "scrubbed"),
+        env={
+            **git_env(),
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@x",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@x",
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    reset = REQUEST_GRANT.set(Grant("ci", ("alpha",)))
+    try:
+        with pytest.raises(RuntimeError):
+            server.resolve_target(f"alpha@{orphan}")
+        with pytest.raises(RuntimeError):
+            server.resolve_target(f"alpha@{orphan[:8]}")
+        assert server.resolve_target(f"alpha@{head[:8]}") is not None
+    finally:
+        REQUEST_GRANT.reset(reset)

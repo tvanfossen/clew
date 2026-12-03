@@ -437,10 +437,19 @@ class AdoTracker(Tracker):
     ## @brief One `az boards` call with the organisation and project.
     ## @param args Its arguments.
     ## @return Parsed JSON, or None.
-    ## @version 1
+    ## v2: an @-prefixed value is refused (2.9, #93 S5)
+    ## @version 2
     ## @utility
     def _az(self, *args: str, project: bool = True) -> object:
         """@brief az boards. @return JSON."""
+        ## 2.9 (#93 S5): the Azure CLI reads a FILE for any argument value starting with `@`, and
+        ## catalog text (an id, a title) reaches these values. No legitimate value starts with
+        ## one: a title starts with its requirement id, a body with clew's own markdown.
+        at = next((a for a in args if a.startswith("@")), None)
+        if at is not None:
+            raise ValueError(
+                f"ADO value {at!r} starts with '@', which az would read as a file; refused"
+            )
         scope = ["--org", self.org] + (["--project", self.project] if project else [])
         out = self._run(["az", "boards", *args, *scope, "--output", "json"])
         return json.loads(out) if out and out.strip() else None
