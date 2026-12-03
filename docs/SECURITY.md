@@ -291,3 +291,8 @@ it was fixed. Fixes land RED-first, one class per commit.
   pull-request builds. Git ignores global and system config and hooks a build step may have
   planted, and receives the token through its environment rather than its arguments.
   Parameters reach the scripts as environment variables, and `wikiPath` refuses `..`.
+- **Paths a repository declared in `.clew.yaml` could name files outside it** (low for the
+  index, medium where the wiki shows a catalog's rows). `requirements.file`, the declared
+  manifests and `enrich` are now contained to the repository, as `doxyfile:` always was. A path a
+  caller passes as an option is the operator's own and is unchanged; pinned external catalogs
+  in sibling checkouts are a designed feature and are unchanged.

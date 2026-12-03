@@ -46,7 +46,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ._common import logger
+from ._common import logger, within_repo
 
 ## The two event ROLES, imported rather than restated: `event_edges` defines them and
 ## this module validates against them, so the spellings cannot drift. Safe in this
@@ -881,7 +881,8 @@ def declared_event_tags(declaration: dict[str, Any]) -> dict[str, str] | None:
 ## @param name Section name holding a path string.
 ## @param repo_root Root the declared path is relative to.
 ## @return Absolute path, or None when undeclared or missing on disk.
-## @version 2
+## v3: contained to the repository (2.9, #93 X7)
+## @version 3
 ## @req REQ-DDB-CONFIG-001
 def declared_path(
     declaration: dict[str, Any], name: str, repo_root: Path | str | None
@@ -898,7 +899,12 @@ def declared_path(
     value = declaration.get(name)
     if not isinstance(value, str) or repo_root is None:
         return None
-    path = (Path(repo_root).expanduser() / value).resolve()
+    root = Path(repo_root).expanduser()
+    ## 2.9 (#93 X7): a declared manifest stays inside the repository.
+    contained = within_repo(root / value, root, setting=name)
+    if contained is None:
+        return None
+    path = contained.resolve()
     if not path.is_file():
         logger.warning("declaration: %s names %s, which does not exist — ignoring", name, path)
         return None

@@ -1282,7 +1282,8 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
 ## @param repo_root Repo root the declared path is relative to.
 ## @return Resolved catalog path when declared and present, else None.
 ## v3: reads the top-level requirements: section (2.0.0, R5-CFG F7)
-## @version 3
+## v4: contained to the repository (2.9, #93 X7)
+## @version 4
 ## @req REQ-DDB-SCHEMA-006
 def declared_catalog_path(guard_cfg: dict | None, repo_root: Path) -> Path | None:
     """Honour `impact.requirements.file`, which the GATE already reads.
@@ -1309,7 +1310,13 @@ def declared_catalog_path(guard_cfg: dict | None, repo_root: Path) -> Path | Non
     declared = _declared_catalog_field(guard_cfg)
     if not declared:
         return None
-    path = (repo_root / str(declared)).resolve()
+    ## 2.9 (#93 X7): a repository-declared catalog stays inside the repository.
+    from ._common import within_repo
+
+    contained = within_repo(repo_root / str(declared), repo_root, setting="requirements.file")
+    if contained is None:
+        return None
+    path = contained.resolve()
     if not path.exists():
         logger.warning(
             "requirements: .clew.yaml declares requirements.file=%s but %s "

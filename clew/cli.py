@@ -1450,7 +1450,8 @@ _DECLARED_PATH_SECTIONS: tuple[str, ...] = (SECTION_ENRICH,)
 ## @param decl The repo's declaration, already carrying any tier-1 stated section.
 ## @param repo_root Root a relative declared path resolves against.
 ## @return The section names the declaration supplied, sorted, for logging.
-## @version 1
+## v2: repository-declared paths contained (2.9, #93 X7)
+## @version 2
 ## @req REQ-DDB-CONFIG-001
 ## @req REQ-DDB-CONFIG-008
 ## @utility
@@ -1483,8 +1484,12 @@ def _apply_declared_paths(args: argparse.Namespace, decl: dict, repo_root: Path)
         declared = decl.get(name)
         if not declared or not isinstance(declared, (str, Path)):
             continue
-        resolved = Path(declared).expanduser()
-        setattr(args, name, str(resolved if resolved.is_absolute() else repo_root / resolved))
+        ## 2.9 (#93 X7): a path the REPOSITORY declares stays inside it; an option the caller
+        ## passes (checked above, `getattr(args, name)`) is the operator's own and is untouched.
+        contained = within_repo(repo_root / Path(declared).expanduser(), repo_root, setting=name)
+        if contained is None:
+            continue
+        setattr(args, name, str(contained))
         supplied.append(name)
     if supplied:
         logger.info(
