@@ -23,6 +23,8 @@ import json
 import os
 from pathlib import Path
 
+from ._common import logger
+
 _HASH_CHUNK = 1 << 20
 
 
@@ -198,7 +200,8 @@ def _files_under(root: Path, excludes: list[Path]) -> list[Path]:
 
 ## @brief Enumerate every file doxygen would read, honouring EXCLUDE roots.
 ## @return Mapping of repo-relative path string to its absolute path.
-## @version 3
+## v4: a symlink resolving outside the repository is dropped and named (2.9, #93 X5)
+## @version 4
 ## @req REQ-DDB-INDEX-002
 def enumerate_tree(roots: list[Path], excludes: list[Path], repo_root: Path) -> dict[str, Path]:
     """Walk the INPUT roots recursively (the pipeline forces RECURSIVE=YES) and
@@ -219,9 +222,24 @@ def enumerate_tree(roots: list[Path], excludes: list[Path], repo_root: Path) -> 
     @version 3
     """
     found: dict[str, Path] = {}
+    home = repo_root.resolve()
+    outside: list[str] = []
     for root in roots:
         for path in _files_under(root, excludes):
+            ## 2.9 (#93 X5): a file SYMLINK that resolves outside the repository is not taken.
+            ## `os.walk` does not follow directory links, but `is_file()` follows file links, so the
+            ## JS/TS and shell harvesters read outside files under in-repository names. Dropped here,
+            ## so every harvester inherits the refusal; an in-repository symlink is kept.
+            if path.is_symlink() and not path.resolve().is_relative_to(home):
+                outside.append(rel_key(path, repo_root))
+                continue
             found[rel_key(path, repo_root)] = path
+    if outside:
+        logger.warning(
+            "scope: %d symlink(s) point outside the repository and are not indexed: %s",
+            len(outside),
+            ", ".join(sorted(outside)),
+        )
     return found
 
 

@@ -276,3 +276,7 @@ it was fixed. Fixes land RED-first, one class per commit.
   it bypassed the per-repository grants). It is now created 0700; an existing wider default
   root is narrowed, and an explicitly chosen `CLEW_STATE_HOME` is warned about and left as
   chosen.
+- **A committed file symlink out of the tree was followed by the JS/TS and shell harvesters**
+  (medium). Doxygen already refused it, but the tree walk took file symlinks in, so those layers
+  indexed outside files' names and comments under in-repository paths. The walk now drops a
+  symlink that resolves outside the repository, named in a warning; every harvester inherits it.
