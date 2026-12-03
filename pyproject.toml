@@ -108,6 +108,9 @@ wiki = [
     ## 2.1: the wiki registers `mermaid` as a plain-text Pygments lexer (`_sphinxsymbols.setup`).
     ## Sphinx already brings it (7.3 needs >=2.17); declared because the wiki imports it (#77).
     "pygments>=2.17,<3",
+    ## 2.9 (#93 I1): the raw-HTML guard (`_rawguard`) walks docutils nodes. Sphinx already brings
+    ## it; declared because the wiki imports it (#77), within Sphinx 7.3-8's own range.
+    "docutils>=0.18.1,<0.22",
     ## Round 4: per-test contexts are read from coverage.py's own data file through its API.
     "coverage>=7.4,<8",
 ]
@@ -116,6 +119,7 @@ dev = [
     "sphinx>=7.3,<9",
     "myst-parser>=3,<5",
     "pygments>=2.17,<3",
+    "docutils>=0.18.1,<0.22",
     # BOUNDED LIKE THE RUNTIME SET, and for a reason that is not merely tidiness: these four
     # ARE the release gate. A pytest or pre-commit major landing unreviewed changes what
     # "green" means on the commit that ships, which is the one moment nobody re-reads the

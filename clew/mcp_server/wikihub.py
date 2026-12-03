@@ -28,6 +28,9 @@ the engine the tools use.
 
 from __future__ import annotations
 
+import base64
+import functools
+import hashlib
 import html
 import json
 import logging
@@ -44,6 +47,28 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .state import Target, TargetRegistry
+
+## THE SCRIPTS A SERVED SITE MAY CARRY (2.9, #93 I1): Sphinx's own and clew's own, by name. A
+## repository's docs can link a `.js` file the build copies into the site; served from the hub's
+## origin it would run with the hub's reach (every repository's /api, the comment POST). Anything
+## else ending in `.js` under `/r/` is refused and logged.
+_SITE_SCRIPTS = frozenset(
+    {
+        "_static/clew.js",
+        "_static/clew-views.js",
+        "_static/web.js",
+        "_static/web-files.js",
+        "_static/doctools.js",
+        "_static/documentation_options.js",
+        "_static/language_data.js",
+        "_static/searchtools.js",
+        "_static/sphinx_highlight.js",
+        "_static/jquery.js",
+        "_static/underscore.js",
+        "_static/_sphinx_javascript_frameworks_compat.js",
+        "searchindex.js",
+    }
+)
 
 logger = logging.getLogger(__name__)
 
@@ -520,7 +545,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @param set_cookie Whether to set the session cookie.
     ## @return None.
     ## v2: HTML pages carry the live script (P4c-2a).
-    ## @version 2
+    ## v3: CSP on every reply; only clew's and Sphinx's own scripts under /r/ (2.9, #93 I1)
+    ## @version 3
     ## @utility
     def _site(self, rest: str, set_cookie: bool) -> None:
         """CONFINED: the requested file must resolve inside the built site.
@@ -543,6 +569,13 @@ class _HubHandler(BaseHTTPRequestHandler):
             return
         if not wanted.is_file():
             self._send(404, "<p>Not found.</p>")
+            return
+        inner_rel = wanted.relative_to(site.resolve()).as_posix()
+        if wanted.suffix.lower() in (".js", ".mjs") and inner_rel not in _SITE_SCRIPTS:
+            logger.warning(
+                "wiki hub: refused to serve %s from %s: not clew's own script", inner_rel, slug
+            )
+            self._send(403, "<p>Refused: not one of the wiki's own scripts.</p>")
             return
         kind = mimetypes.guess_type(wanted.name)[0] or "application/octet-stream"
         data = wanted.read_bytes()
@@ -672,7 +705,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     ## @param kind Content type.
     ## @param set_cookie Whether to set the session cookie.
     ## @return None.
-    ## @version 1
+    ## v2: CSP on every reply; only clew's and Sphinx's own scripts under /r/ (2.9, #93 I1)
+    ## @version 2
     ## @utility
     def _send(
         self, status: int, body: bytes | str, kind: str = "text/html", set_cookie: bool = False
@@ -685,6 +719,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         )
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", _csp())
         if set_cookie:
             self.send_header(
                 "Set-Cookie", f"clew_wiki={self.owner.token}; HttpOnly; SameSite=Strict; Path=/"
@@ -800,6 +835,42 @@ def _comment_fields(raw: bytes) -> dict[str, str]:
     if not all(isinstance(v, str) for v in fields.values()):
         raise ValueError("page, anchor, quote and body must be strings")
     return fields
+
+
+## @brief The hub's Content-Security-Policy (2.9, #93 I1).
+## @return The header value.
+## @version 1
+## @utility
+@functools.lru_cache(maxsize=1)
+def _csp() -> str:
+    """SCRIPT FROM THE HUB'S OWN ORIGIN, plus EXACTLY clew's own inline players, by hash. A
+    repository's raw HTML (an inline `<script>`, an event handler attribute) therefore never runs,
+    and a `.js` it supplies is refused by `_SITE_SCRIPTS`. Styles stay inline-capable (Sphinx and
+    clew's pages use inline style), which cannot run code.
+
+    @brief CSP.
+    @return Header.
+    """
+    from ..wiki.flowchart import _PLAYER
+    from ..wiki.flowpage import _SCRIPT
+
+    hashes = " ".join(_script_hash(script) for script in (_PLAYER, _SCRIPT))
+    return (
+        f"default-src 'self'; script-src 'self' {hashes}; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+        "form-action 'self'; frame-ancestors 'self'"
+    )
+
+
+## @brief A CSP source expression for one inline `<script>...</script>` block's exact text.
+## @param script The whole element, as the page carries it.
+## @return `'sha256-<base64>'`.
+## @version 1
+## @utility
+def _script_hash(script: str) -> str:
+    """@brief Hash an inline script. @return Source expression."""
+    inner = script[len("<script>") : -len("</script>")]
+    return "'sha256-" + base64.b64encode(hashlib.sha256(inner.encode()).digest()).decode() + "'"
 
 
 ## The live script: rebuilt pages offer a reload; the agent's focus is offered as a link; a test's

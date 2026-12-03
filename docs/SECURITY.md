@@ -142,7 +142,12 @@ Two wiki features, both off by default, widen what a running clew touches:
   including bundled function bodies. Every request needs the per-session token: the URL carries
   it once, which sets an HttpOnly, SameSite=Strict cookie. The token is also written to
   `wiki.json` under the state root, created with mode 0600. Anything that can read that file,
-  or the URL, can read every indexed repository's wiki for the life of the session. Building a
+  or the URL, can read every indexed repository's wiki for the life of the session. Since 2.9.0
+  one repository's pages cannot act with that reach: every hub response carries a
+  Content-Security-Policy whose scripts are the hub's own origin plus clew's two inline flow
+  players by hash; a `.js` file under `/r/` is served only when it is Sphinx's or clew's own;
+  and a repository's raw HTML (MyST or rst raw blocks, inline tags, an .html doc) renders as
+  text in its wiki. Building a
   wiki runs `clew wiki build` in a subprocess, which is a build of that repository in the sense
   of position 1.
 - **Traced test runs** (`clew wiki trace-run`, or the hub with `CLEW_WIKI_RUN=1` as well) run
@@ -242,3 +247,11 @@ it was fixed. Fixes land RED-first, one class per commit.
   option could be injected, through a GET that a page on any local port could fire. The node id
   is now validated (a file inside the repository, no leading `-`) and passed after `--`, and the
   run is a JSON POST behind the comment checks; a GET is refused.
+- **A repository's own HTML and scripts ran on the wiki hub's origin** (high). Raw HTML in a
+  README or doc, an .html doc embedded verbatim, or a .js file its docs linked reached the
+  browser as markup and script on the hub's origin, where it could read every indexed
+  repository through `/api/` and post comments framed as the person's own. Now (owner Q/A
+  2026-12-02) the hub sends a Content-Security-Policy that allows only its own scripts and
+  clew's two inline players by hash, refuses any other `.js` under `/r/`, and the build renders
+  a repository's raw HTML as text. The cost: a repository whose docs rely on raw HTML (badges,
+  layout) sees it as text in its clew wiki.

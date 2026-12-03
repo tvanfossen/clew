@@ -1239,7 +1239,8 @@ def commit_published(repo_root: Path, commit: str) -> bool | None:
 ## v8: remove the empty _sources Sphinx 8.2 creates (v2.0.0 release CI)
 ## v9: Sphinx tags, for an internal audience's `{only}` prose (clew#85 item 2)
 ## v10: clew#85 item 4: the repository's extensions, settings and paths
-## @version 10
+## v11: the raw-guard extension: repository prose renders raw HTML as text (2.9, #93 I1)
+## @version 11
 ## @utility
 def _render(
     source: Path,
@@ -1265,7 +1266,7 @@ def _render(
     settings = {
         "project": config.title,
         ## S8 (2.0.0): the `clew` domain puts every symbol section in objects.inv.
-        "extensions": ["myst_parser", "clew.wiki._sphinxsymbols"],
+        "extensions": ["myst_parser", "clew.wiki._sphinxsymbols", "clew.wiki._rawguard"],
         "source_suffix": {".rst": "restructuredtext", ".md": "markdown"},
         ## P6 (owner Q/A 2026-11-20): GitHub-style heading anchors (`GUARD.md#files-the-gate-skips`),
         ## which MyST makes only when told; without them every such link in a repo's prose was

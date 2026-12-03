@@ -87,6 +87,10 @@ _JUSTIFIED_UNDECLARED = {
     # plain-text Pygments lexer. The import sits inside that function, which only a Sphinx build
     # runs (Sphinx itself requires Pygments >=2.17), so an install without the extra never reaches it.
     "pygments",
+    # DECLARED IN THE `wiki` EXTRA (2.9, #93 I1): `clew.wiki._rawguard` is a Sphinx extension that
+    # walks docutils nodes. Only a Sphinx build loads it (named in `build._render`'s extensions),
+    # and Sphinx itself requires docutils, so an install without the extra never imports it.
+    "docutils",
 }
 
 
