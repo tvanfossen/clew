@@ -105,7 +105,7 @@ is counted in tokens, and nothing is reported as a verdict.
 
 | issue | item | status | proposal |
 |---|---|---|---|
-| #86 | pre-registration: Sonnet and Haiku as graded models; self's MCP pinned to the graded commit; about a week of wall clock, with N fitted to it from a measured throughput dry run and recorded before generation | planned | — |
+| #86 | pre-registration: Sonnet and Haiku as graded models; self's rubric re-pinned to the 2.9 release commit (owner 2026-12-04; it pinned clew 1.0.39); run to completion with N = 5 (owner 2026-12-04: no time bound), a one-replicate dry run measuring throughput and kept as replicate 1, everything recorded before generation | approved | [86](proposals/86-preregistration-3-0.md) |
 | #87 | local-model arms, each with and without clew on the same model and driver: llama-server and entropic's engine (coordinated with that session, or sumac). Limited by time, not tokens. A stretch goal, feasibility spike first | planned | — |
 | #88 | audit of every question below its target hypothesis value: question construction, the answer as executed, the judge's grading | planned | — |
 | #90 | live multi-session field soak on the release candidate (telemetry, never hypothesis figures): idle, moderate, heavy, cool-down; per session a real task run by Haiku with clew only, Haiku blended and Sonnet with shell only, each in its own worktree; one templated, sha-stamped document per session; self-judged notes plus a pinned judge | planned | — |
