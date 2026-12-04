@@ -290,7 +290,9 @@ it was fixed. Fixes land RED-first, one class per commit.
 - **The state root was readable by other local users** (low; low-medium on a shared host, where
   it bypassed the per-repository grants). It is now created 0700; an existing wider default
   root is narrowed, and an explicitly chosen `CLEW_STATE_HOME` is warned about and left as
-  chosen.
+  chosen. CORRECTED in 2.9.1: in 2.9.0 a `CLEW_STATE_HOME` that did not exist yet was created
+  by the proxy with the default mode and then treated as chosen; every place that first
+  creates the root now makes it 0700 (found by the 2.9.0 release smoke test).
 - **A committed file symlink out of the tree was followed by the JS/TS and shell harvesters**
   (medium). Doxygen already refused it, but the tree walk took file symlinks in, so those layers
   indexed outside files' names and comments under in-repository paths. The walk now drops a

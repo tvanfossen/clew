@@ -65,3 +65,28 @@ def test_a_wider_chosen_root_is_warned_not_changed(
         TargetRegistry()
     assert _mode(home) == 0o755
     assert "readable by other users" in caplog.text
+
+
+def test_a_chosen_root_that_clew_creates_is_born_private(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FOUND BY THE 2.9.0 RELEASE SMOKE TEST. A `CLEW_STATE_HOME` naming a directory that did not
+    exist was created by the proxy's `daemon_dir` mkdir with the default mode (775 here), and the
+    registry then took it for a directory the user chose and only warned. The root is now created
+    0700 where it is born, by the proxy, the daemon and the host-repository add.
+
+    @brief Each creation site makes a missing root 0700.
+    """
+    import clew_proxy
+    from clew.hostrepos import prepared_host_root
+    from clew.mcp_server.daemon import prepared_daemon_dir
+
+    for name, create in (
+        ("proxy", lambda home: clew_proxy._private_root()),
+        ("daemon", lambda home: prepared_daemon_dir(home)),
+        ("host", lambda home: prepared_host_root(home)),
+    ):
+        home = tmp_path / name / "state"
+        monkeypatch.setenv("CLEW_STATE_HOME", str(home))
+        create(home)
+        assert _mode(home) == 0o700, name

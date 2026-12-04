@@ -85,6 +85,21 @@ def local_command_keys(clone: Path) -> list[str]:
     return sorted({line.strip().lower() for line in out.splitlines()} & wanted)
 
 
+## @brief The host directory, created, under a state root created private (2.9.1).
+## @param home The clew state root; None for the per-user one.
+## @return The host directory.
+## @version 1
+## @utility
+def prepared_host_root(home: Path | None = None) -> Path:
+    """@brief Host directory, private root. @return Path."""
+    from .mcp_server.state import private_state_root, state_home
+
+    private_state_root(home if home is not None else state_home(), home is None)
+    root = host_root(home)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
 ## @brief The directory holding the host's clones.
 ## @param home The clew state root; None for the per-user one.
 ## @return Path (not created).
@@ -116,7 +131,8 @@ def name_for(remote: str) -> str:
 ## @param name The name to keep it under; None derives it from the remote.
 ## @param home The clew state root.
 ## @return The registered Target.
-## @version 1
+## v2: the state root is created private where it is born (2.9.1)
+## @version 2
 ## @req REQ-DDB-MCP-001
 def add_repo(remote: str, name: str | None = None, home: Path | None = None) -> Target:
     """REFUSED BY NAME: an option-shaped remote, an unusable name, a name already taken.
@@ -129,7 +145,7 @@ def add_repo(remote: str, name: str | None = None, home: Path | None = None) -> 
         raise ValueError(f"Remote {remote!r} is not a remote; refusing it.")
     if not _NAME.match(chosen):
         raise ValueError(f"Name {chosen!r} is not usable: letters, digits, '.', '_', '-' only.")
-    root = host_root(home)
+    root = prepared_host_root(home)
     dest = root / chosen
     if dest.exists():
         raise ValueError(f"A host repository named {chosen!r} already exists at {dest}.")
@@ -137,7 +153,6 @@ def add_repo(remote: str, name: str | None = None, home: Path | None = None) -> 
     ## first; a URL is not a directory here and passes unchanged.
     if Path(remote).is_dir():
         remote = str(Path(remote).resolve())
-    root.mkdir(parents=True, exist_ok=True)
     staging = root / f".{chosen}.adding"
     shutil.rmtree(staging, ignore_errors=True)
     code, _, err = _network_git(root, "clone", "--quiet", "--", remote, str(staging))

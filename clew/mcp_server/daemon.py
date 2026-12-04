@@ -83,6 +83,22 @@ def clew_version() -> str:
         return "dev"
 
 
+## @brief The daemon directory, created, under a state root created private (2.9.1).
+## @param home The clew state root; None for the per-user one.
+## @return The directory.
+## @version 1
+## @utility
+def prepared_daemon_dir(home: Path | None = None) -> Path:
+    """@brief Daemon directory, private root. @return Path."""
+    from .state import private_state_root
+
+    root = home if home is not None else state_home()
+    private_state_root(root, home is None)
+    directory = daemon_dir(root)
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
 ## @brief The directory the daemon of this clew version lives in.
 ## @param home The clew state root; None for the per-user one.
 ## @return The directory (not created).
@@ -458,7 +474,8 @@ async def _plain(send: Any, status: int) -> None:
 ## @param host A `--host` daemon (clew#71 part C), or None for the per-machine one.
 ## @return None; immediately when another daemon of this version already runs.
 ## v2: clew#71 part C: host mode
-## @version 2
+## v3: the state root is created private where it is born (2.9.1)
+## @version 3
 ## @req REQ-DDB-MCP-001
 async def run_daemon(
     mcp: Any,
@@ -475,8 +492,7 @@ async def run_daemon(
     @brief Serve MCP over loopback HTTP for every session.
     @return None.
     """
-    directory = daemon_dir(home)
-    directory.mkdir(parents=True, exist_ok=True)
+    directory = prepared_daemon_dir(home)
     lock = _take_lock(directory)
     if lock is None:
         logger.info("clew daemon: another daemon holds %s; leaving it to serve", directory)

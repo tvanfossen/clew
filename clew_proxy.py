@@ -67,6 +67,25 @@ def state_home() -> Path:
     return base / STATE_DIR_NAME
 
 
+## @brief Create the state root 0700 when it does not exist yet (2.9.1).
+## @return The state root.
+## @version 1
+## @utility
+def _private_root() -> Path:
+    """THE PROXY IS THE FIRST WRITER (found by the 2.9.0 release smoke test): its `daemon_dir`
+    mkdir created a missing root with the default mode, and clew later took a `CLEW_STATE_HOME` it
+    had itself created for one the user chose, and only warned. Born private here instead.
+
+    @brief Private state root.
+    @return Path.
+    """
+    root = state_home()
+    if not root.exists():
+        root.mkdir(parents=True, mode=0o700, exist_ok=True)
+        root.chmod(0o700)
+    return root
+
+
 ## @brief The daemon directory for this clew version.
 ## @return The path.
 ## @version 1
@@ -146,6 +165,7 @@ def ensure_daemon() -> tuple[int, str]:
     if live is not None:
         return live
     directory = daemon_dir()
+    _private_root()
     directory.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if k != PROJECT_DIR_ENV}
     with open(directory / "daemon.log", "ab") as log:
