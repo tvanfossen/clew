@@ -146,6 +146,7 @@ After 3.0.0 (owner 2026-12-04): clew in actual use rather than in an acceptance 
 
 | version | headline |
 |---|---|
+| 2.9.0 | security fixes from the pre-3.0.0 security pass (#93): every verified finding fixed, or accepted on the owner's decision; see docs/SECURITY.md "2.9.0" |
 | 2.8.0 | guard profiles: per-path rules (`guard.validate.paths`), a kernel-doc profile, patch-header validation, and the C functions a patch adds, removes and modifies, read from the patch alone |
 | 2.7.0 | build variants (`requirements.variants`, `--variant`, per-variant sites and evidence); audiences that drop sections, internal-only prose; an in-repository product table (`requirements.master`); a repository's own Sphinx extensions; Ceedling coverage at file level; the requirement catalog exported to GitHub issues or Azure DevOps work items |
 | 2.6.0 | declared cross-system flows (`*.flow.yaml`, pages, `migrate-puml`, steps resolved through bus tags, the unresolved-steps ratchet); ctypes FFI edges; CI by functional area (the suite once per need; release reuses main's green run) |
