@@ -129,6 +129,8 @@ repair passes, from 90.50% judge errors down to 0.00%, because the usage windows
 
 | version | headline |
 |---|---|
+| 2.7.0 | build variants (`requirements.variants`, `--variant`, per-variant sites and evidence); audiences that drop sections, internal-only prose; an in-repository product table (`requirements.master`); a repository's own Sphinx extensions; Ceedling coverage at file level; the requirement catalog exported to GitHub issues or Azure DevOps work items |
+| 2.6.0 | declared cross-system flows (`*.flow.yaml`, pages, `migrate-puml`, steps resolved through bus tags, the unresolved-steps ratchet); ctypes FFI edges; CI by functional area (the suite once per need; release reuses main's green run) |
 | 2.5.0 | shared host: every reply names its revision, `target: repo@rev`, `clew host add/fetch`, host tokens behind a reverse proxy (dossier and search only); the daemon counts its own use |
 | 2.4.0 | correctness: constructor edges, a rebuild equals a fresh build, C++ dialects and CUDA, Rust/Win32 thread lifecycle, Rust in mixed repositories, reasons for exported functions with no caller, source listings, OKLCH theming |
 | 2.3.0 | one shared MCP daemon per machine behind a thin per-session proxy; LSP-style quiet refresh; impact follows overrides, shared keys and function pointers in struct fields |
