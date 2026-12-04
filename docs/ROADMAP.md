@@ -83,7 +83,7 @@ commits.
 
 | issue | item | status | proposal |
 |---|---|---|---|
-| #93 | security pass over the repository before the grid (owner 2026-12-01): every surface since the 1.1.0 audit (wiki hub, daemon, host tokens and transport, revision targets, 2.6–2.8 items), each SECURITY.md promise re-tested, supply chain and CI permissions; read-only independent reviewers, findings verified, fixes RED-first after owner review | approved | [93](proposals/93-security-pass.md) |
+| #93 | security pass over the repository before the grid (owner 2026-12-01): every surface since the 1.1.0 audit (wiki hub, daemon, host tokens and transport, revision targets, 2.6–2.8 items), each SECURITY.md promise re-tested, supply chain and CI permissions; read-only independent reviewers, findings verified, fixes RED-first after owner review | landed | [93](proposals/93-security-pass.md) |
 
 ## v2.10.0 — Reserved: grid fixes
 
