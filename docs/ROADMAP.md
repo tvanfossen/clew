@@ -107,8 +107,7 @@ is counted in tokens, and nothing is reported as a verdict.
 |---|---|---|---|
 | #86 | pre-registration: Sonnet and Haiku as graded models; self's rubric re-pinned to the 2.9 release commit (owner 2026-12-04; it pinned clew 1.0.39); run to completion with N = 5 (owner 2026-12-04: no time bound), a one-replicate dry run measuring throughput and kept as replicate 1, everything recorded before generation | approved | [86](proposals/86-preregistration-3-0.md) |
 | #87 | local-model arms, each with and without clew on the same model and driver: llama-server and entropic's engine (coordinated with that session, or sumac). Limited by time, not tokens. A stretch goal, feasibility spike first | planned | — |
-| #88 | audit of every question below its target hypothesis value: question construction, the answer as executed, the judge's grading | planned | — |
-| #90 | live multi-session field soak on the release candidate (telemetry, never hypothesis figures): idle, moderate, heavy, cool-down; per session a real task run by Haiku with clew only, Haiku blended and Sonnet with shell only, each in its own worktree; one templated, sha-stamped document per session; self-judged notes plus a pinned judge | planned | — |
+| #88 | audit of every question below its target (owner 2026-12-04: a negative separation per question, tokens above baseline per repository; Sonnet and Haiku; index_only and index): question construction, the answer as executed, the judge's grading; self's marks re-verified at the 2.9 pin before the grid | approved | [88](proposals/88-grid-audit.md) |
 
 Release criteria (owner, 2026-11-29). Each is measured and reported as a figure, and the owner
 decides; there are no invented pass bands.
@@ -125,15 +124,23 @@ Order of work for 3.0.0:
 1. Pre-registration.
 2. Feasibility spike for the local arms. Can a local endpoint drive the agent's tool use with the
    same tool set as the cloud arms?
-3. Throughput dry run, which fixes N.
+3. Throughput dry run: one replicate of every cell, kept as replicate 1 (N = 5, no time bound;
+   owner 2026-12-04).
 4. Generation.
 5. Grading, with repair passes across usage windows until judge errors are under 2%.
 6. The audit.
-7. The field soak (#90), after the grid.
-8. The report.
+7. The report.
 
 The 2.0.0 grid, for scale: 315 answers were generated in about 14 hours, and judging needed four
 repair passes, from 90.50% judge errors down to 0.00%, because the usage windows ran out.
+
+## v3.1.0 — Field use
+
+After 3.0.0 (owner 2026-12-04): clew in actual use rather than in an acceptance grid.
+
+| issue | item | status | proposal |
+|---|---|---|---|
+| #90 | live multi-session field soak on the release candidate (telemetry, never hypothesis figures): idle, moderate, heavy, cool-down; per session a real task run by Haiku with clew only, Haiku blended and Sonnet with shell only, each in its own worktree; one templated, sha-stamped document per session; self-judged notes plus a pinned judge | approved | [90](proposals/90-field-soak.md) |
 
 ## Released
 
