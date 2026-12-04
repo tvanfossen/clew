@@ -334,3 +334,26 @@ def test_a_whole_word_match_ranks_before_a_prefix_only_match(tmp_path: Path) -> 
     hits = search_code(sqlite3.connect(db), "NavigationHeader", 25, repo)
     names = [h.name for h in hits if h.kind == "function"]
     assert names[:2] == ["large", "small"], names
+
+
+## @brief An empty code search is graded, never "definitive".
+## @param tmp_path Pytest temporary directory.
+## @return None.
+## @version 1
+def test_an_empty_code_search_says_what_the_corpus_covers(tmp_path: Path) -> None:
+    """FOUND WHILE RE-PINNING THE SELF RUBRIC TO 2.9.1 (owner: fix before the grid). The code
+    search passed no `diagnose`, so an empty result read "a definitive empty result… Do not retry
+    this query or fall back to guessing", though the code corpus holds only FUNCTION BODIES: text
+    at module level, in config or in docs is absent from it, not from the repository. The same
+    class as gh#404 (prose). The note now says what the corpus covers and where else to look.
+
+    @brief No "definitive" on an empty code search; function bodies and the other corpora named.
+    @return None.
+    @version 1
+    """
+    reply = _tools(tmp_path).search("zzqx_nowhere_token", corpus="code")
+    assert reply["count"] == 0, reply
+    note = reply["note"]
+    ## The CLAIM is what is forbidden, not the word: the graded wording says "NOT DEFINITIVE".
+    assert "a definitive empty result" not in note and "Do not retry" not in note, note
+    assert "function bodies" in note.lower() and "corpus='symbols'" in note, note

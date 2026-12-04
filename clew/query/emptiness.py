@@ -436,6 +436,47 @@ _NO_PROSE_CORPUS = (
 )
 
 
+## Said on every empty code search (2.9.2). The code corpus holds FUNCTION BODIES only, so an empty
+## result there can never be a definitive absence from the repository.
+_CODE_SCOPE = (
+    "NOT DEFINITIVE — the code corpus holds FUNCTION BODIES only, so text at module level, in "
+    "configuration or in documentation is not in it. "
+)
+
+
+## @brief Note and payload for an empty `search(corpus='code')` (2.9.2).
+## @param db Path to the active database.
+## @param text The caller's query.
+## @return (note text, extra envelope keys) for the empty envelope.
+## @version 1
+## @req REQ-DDB-QUERY-007
+def code_emptiness(db: Path, text: str) -> tuple[str, dict[str, Any]]:
+    """THE SAME DEFECT AS gh#404, IN THE CORPUS IT MISSED (found re-pinning the self rubric to
+    2.9.1; owner: fix before the 3.0.0 grid). `_code_corpus` passed no `diagnose`, so an empty
+    result inherited "a definitive empty result… Do not retry this query or fall back to
+    guessing", though the corpus is function bodies alone. The note says what the corpus covers,
+    and, through the same `token_hit_counts` the other gradings use, whether the words appear
+    elsewhere in the index.
+
+    @brief Word and instrument an empty code result.
+    @return (note, extra payload).
+    """
+    tokens = [t.lower() for t in text.split() if t]
+    extra: dict[str, Any] = {}
+    counts = q.token_hit_counts(db, tokens[: q.MAX_DIAGNOSED_TOKENS])
+    present = {token: n for token, n in counts.items() if n}
+    elsewhere = (
+        f"These terms DO appear elsewhere in this index ({_render_counts(present)}): ask "
+        "search(corpus='symbols') or dossier for the name itself."
+        if present
+        else "Ask search(corpus='symbols') or search(corpus='prose'), or read the file, before "
+        "concluding the text is absent."
+    )
+    if present:
+        extra["token_hits"] = counts
+    return (f"No code matches for {text!r}. {_CODE_SCOPE}{elsewhere}", extra)
+
+
 ## @brief Note and payload for an empty `search(corpus='prose')`.
 ## @param db Path to the active database.
 ## @param text The caller's query.
