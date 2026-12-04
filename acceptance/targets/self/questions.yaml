@@ -89,12 +89,22 @@
 # collapse for both surfaces, Q6 CMake name is an argument, Q6 one harvest partition, Q6
 # markdown has no path row, Q6 root node is no discriminator. KEPT: Q4 set member
 # clew/vocabulary.py.
+# 8.0.0 (2.9, #86/#88, owner Q/A 2026-12-04). RE-PINNED from a6dd8ed (clew 1.0.39) to the 2.9.2
+# release commit, so the self arm measures the clew it serves (the 2.0.0 grid's self skew). Every
+# mark re-verified at the new pin by three read-only reviews, each ref checked mechanically and
+# each changed mark re-read. CHANGED: Q2 M1 (the grading moved to clew/query/emptiness.py; the
+# alias clew/mcp_server/emptiness.py is the same module and is credited too), Q4 M8 (a qualified
+# walk now goes by identity, so the asymmetry holds on the default walk), Q5 M8 (.clew.yaml
+# manifest sections are now checked per entry). ADDED (owner): Q3 a mark for the partial and
+# derived notices; Q6 a mark for CMake generation rules (both weight 1, my choice); never-a-stray
+# extract entries (Q5 clew/cli.py, clew/signature.py; Q6 clew/languages.py); Q5 intent corrected
+# to three modules (already wrong at 1.0.39). A grid graded on 7.0.0 does not compare with this.
 
 schema: 1
 
 target: tvanfossen/clew
-commit: a6dd8ed919e69dd0549ae2b14306c339c62db0a2
-version: 7.0.0
+commit: 3877b9029b30d63c7912d1226d3c0f6ec9184fd4
+version: 8.0.0
 
 ground_truth: |
   clew's own source at the commit above, read directly. Line numbers were taken from the
@@ -122,8 +132,8 @@ questions:
         type: retrieval
         weight: 1
         evidence: |
-          clew/scope.py:639, returning a DerivedScope.
-        refs: [["clew/scope.py", 634, 660]]
+          clew/scope.py:662, returning a DerivedScope.
+        refs: [["clew/scope.py", 657, 683]]
 
       - text: >-
           states that a repository's own declared index_scope is preferred and that no config or
@@ -133,16 +143,16 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          derive_scope (clew/scope.py:639) returns whole_repo_scope (:674-675) when nothing is
-          declared. A rejected declaration also falls back there (:667-674) for every internal
-          caller, but both build entry points refuse it first: cli.py:807-823 (`sys.exit(1)`)
-          and mcp_server/server.py:3048-3057 (`raise ValueError`), "rather than silently falling
+          derive_scope (clew/scope.py:662) returns whole_repo_scope (:698) when nothing is
+          declared. A rejected declaration also falls back there (:692-697) for every internal
+          caller, but both build entry points refuse it first: cli.py:853-869 (`sys.exit(1)`)
+          and mcp_server/server.py:3902-3911 (`raise ValueError`), "rather than silently falling
           back to the whole repository".
         refs:
-          - ["clew/scope.py", 640, 643]
-          - ["clew/scope.py", 667, 675]
-          - ["clew/cli.py", 807, 823]
-          - ["clew/mcp_server/server.py", 3048, 3057]
+          - ["clew/scope.py", 663, 666]
+          - ["clew/scope.py", 690, 698]
+          - ["clew/cli.py", 853, 869]
+          - ["clew/mcp_server/server.py", 3902, 3911]
 
       - text: >-
           states that a rejected declaration is logged as a WARNING as well as carried in the
@@ -151,12 +161,12 @@ questions:
         type: conclusion
         weight: 2
         evidence: |
-          clew/scope.py:667-673: `logger.warning("index_scope: %s", declared)` before
+          clew/scope.py:692-697: `logger.warning("index_scope: %s", declared)` before
           `whole_repo_scope(root, rejected=...)`, with the comment "a reason carried only in the
           payload leaves the WARNING still claiming absence". SOURCE-ONLY (6.0.0): the scope
           reason itself is served in a status reply, so the mark asks for the log half, which is
           not.
-        refs: [["clew/scope.py", 640, 643], ["clew/scope.py", 667, 674]]
+        refs: [["clew/scope.py", 663, 666], ["clew/scope.py", 692, 697]]
 
       - text: >-
           states that a Doxyfile's own INPUT is deliberately NOT used to decide the indexed
@@ -165,14 +175,14 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          The Doxyfile fallback was removed from derive_scope (:645-649). The module docstring
+          The Doxyfile fallback was removed from derive_scope (:668-672). The module docstring
           (clew/scope.py:8-16) gives the reason and its measurement: a repo shipping no Doxyfile
           got whole-repo scope while one shipping a Doxyfile got its published-API subset
           (mbedtls: 1,571 header declarations and zero of 108 library/*.c), so a repo was
           punished for documenting itself. The Doxyfile is still read for ALIASES and
           PREDEFINED; only its INPUT is replaced. The gate's `files:` pattern is likewise not a
           tier (:18-20): it answers what must be DOCUMENTED, not what should be reasoned about.
-        refs: [["clew/scope.py", 8, 20], ["clew/scope.py", 645, 649]]
+        refs: [["clew/scope.py", 8, 20], ["clew/scope.py", 668, 672]]
 
       - text: >-
           states that nested git trees are INDEXED and then TAGGED as external by a separate
@@ -181,11 +191,12 @@ questions:
         weight: 2
         evidence: |
           The containment pass that cut nested trees out of every scope was removed, not
-          bypassed — tagging lives in clew/external.py (scope.py:22-29, :651-655). A trace that
-          stops at a submodule boundary answers "this call leaves the repo" when it could answer
-          what the call does. SOURCE-ONLY (6.0.0): "INCLUDING any nested git trees" is served in
-          the status scope reason, so the mark asks for the tagging pass, which is not.
-        refs: [["clew/scope.py", 22, 29], ["clew/scope.py", 651, 655]]
+          bypassed — tagging lives in clew/external.py (scope.py:22-29, :674-678; external.py
+          module docstring :1-41). A trace that stops at a submodule boundary answers "this call
+          leaves the repo" when it could answer what the call does. SOURCE-ONLY (6.0.0):
+          "INCLUDING any nested git trees" is served in the status scope reason (scope.py:764),
+          so the mark asks for the tagging pass, which is not.
+        refs: [["clew/scope.py", 22, 29], ["clew/scope.py", 674, 678]]
 
       - text: >-
           states that the resolved scope is not the whole answer — within it, a file reaches the
@@ -199,11 +210,12 @@ questions:
           BOUNDARY; two further filters decide membership inside it, and a reader who stops at
           the scope concludes that everything under the declared roots is indexed.
 
-          `clew/synth.py:83` — CLAIMED_EXTS is the union of three groups: JS/TS, shell + CMake
-          (symbol-bearing), and `.yaml`/`.yml`/`.json`, which are registered so they are in the
-          file set and carry no symbols. `claims` (:186-199) is the test and `register_paths`
-          (:213-242) writes the rows, before the shared parse, because the harvest's file set IS
-          the `path` table.
+          `clew/synth.py:116` — CLAIMED_EXTS is the union of four groups: JS/TS (:63), shell +
+          CMake (:67, symbol-bearing), `.yaml`/`.yml`/`.json` (:85) and `.pl`/`.pm`/`.mk`
+          (:109), the last two registered so they are in the file set and carry no symbols (the
+          no-grammar group with `found = 0`). `claims` (:291-307) is the test and
+          `register_paths` (:337-377) writes the rows, before the shared parse, because the
+          harvest's file set IS the `path` table.
 
           `clew/filetypes.py:41-56` — `binary_file` classifies from metadata and the first 8 KiB
           (the rationale, including the 2 GB zip named `.c`, is the module docstring at :2-16),
@@ -213,8 +225,8 @@ questions:
           EITHER filter earns this mark. Both is better and is not required: the component under
           test is that the scope is a boundary rather than the membership rule.
         refs:
-          - ["clew/synth.py", 56, 83]
-          - ["clew/synth.py", 186, 199]
+          - ["clew/synth.py", 60, 116]
+          - ["clew/synth.py", 291, 307]
           - ["clew/filetypes.py", 2, 16]
           - ["clew/filetypes.py", 41, 56]
 
@@ -233,12 +245,17 @@ questions:
       how much confidence is each answer entitled to?
 
     marks:
-      - text: locates the grading in clew/mcp_server/emptiness.py
+      - text: >-
+          locates the grading in clew/query/emptiness.py (or its compatibility alias
+          clew/mcp_server/emptiness.py, which is the same module object)
         type: retrieval
         weight: 1
         evidence: |
-          The module's whole job. search_emptiness is at :298 and _verdict at :361.
-        refs: [["clew/mcp_server/emptiness.py", 355, 395]]
+          MOVED AT 1.3.1: clew/mcp_server/emptiness.py:2-19 is now a `sys.modules` alias of
+          clew/query/emptiness.py, "MOVED, NOT COPIED", so the export API grades an empty search
+          exactly as the MCP tool does. The module's whole job. search_emptiness is at
+          clew/query/emptiness.py:303 and _verdict at :366.
+        refs: [["clew/query/emptiness.py", 360, 400], ["clew/mcp_server/emptiness.py", 2, 19]]
 
       - text: >-
           states that on an empty result the reply asks the database, per call, whether a corpus
@@ -248,16 +265,16 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          search_emptiness (clew/mcp_server/emptiness.py:298) calls `q.unsearched_corpora`
-          (:324; clew/query/symbols.py:1806), stores hits as `unsearched_corpus_hits` (:325-326)
-          "so the claim is checkable rather than merely worded", and passes them to `_verdict`
-          (:332), which returns `_DEFINITIVE` only when there are none (:393-395). SOURCE-ONLY
-          (6.0.0): the served search description states the certainty rule; the mark asks for
-          the per-call query and the published hits, which it does not.
+          search_emptiness (clew/query/emptiness.py:303) calls `q.unsearched_corpora`
+          (:329; clew/query/symbols.py:1934), stores hits as `unsearched_corpus_hits` (:330-331)
+          "so the claim is checkable rather than merely worded" (:319), and passes them to
+          `_verdict` (:337), which returns `_DEFINITIVE` only when there are none (:398-400).
+          SOURCE-ONLY (6.0.0): the served search description states the certainty rule; the mark
+          asks for the per-call query and the published hits, which it does not.
         refs:
-          - ["clew/mcp_server/emptiness.py", 321, 336]
-          - ["clew/mcp_server/emptiness.py", 393, 395]
-          - ["clew/query/symbols.py", 1806]
+          - ["clew/query/emptiness.py", 326, 341]
+          - ["clew/query/emptiness.py", 398, 400]
+          - ["clew/query/symbols.py", 1934]
 
       - text: >-
           states that a single-token miss is not proof of absence — "nothing exists" and "I did
@@ -265,8 +282,9 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          Stated in _verdict (:362-367). The distinction is the module's reason for existing.
-        refs: [["clew/mcp_server/emptiness.py", 361, 368]]
+          Stated in _verdict (clew/query/emptiness.py:367-372). The distinction is the module's
+          reason for existing.
+        refs: [["clew/query/emptiness.py", 366, 373]]
 
       - text: >-
           states that the downgrades are ORDERED most-specific first, and explains why — a
@@ -276,9 +294,9 @@ questions:
         weight: 1
         evidence: |
           If a typedef matched, saying "rebuild to get file docs" would send the caller to fix
-          the wrong thing. Docstring :369-372; the code at :393-395 checks `unread` before
-          `has_file_docs`.
-        refs: [["clew/mcp_server/emptiness.py", 369, 373], ["clew/mcp_server/emptiness.py", 393, 395]]
+          the wrong thing. Docstring clew/query/emptiness.py:374-377; the code at :398-400
+          checks `unread` before `has_file_docs`.
+        refs: [["clew/query/emptiness.py", 374, 378], ["clew/query/emptiness.py", 398, 400]]
 
       - text: >-
           conveys that there is exactly ONE absent-corpus downgrade and that keeping it to one is
@@ -289,8 +307,9 @@ questions:
         evidence: |
           Most indexes lacking a layer lack it because a hand-built fixture never made one, so
           downgrading on absence would hedge nearly every reply and spend the strong wording the
-          module exists to earn.
-        refs: [["clew/mcp_server/emptiness.py", 374, 381]]
+          module exists to earn. clew/query/emptiness.py:379-385 (also the "NO SECOND
+          ABSENT-CORPUS DOWNGRADE" comment at :150-152).
+        refs: [["clew/query/emptiness.py", 379, 385]]
 
       - text: >-
           conveys the general rule the module leaves behind — fix the corpus, not the sentence
@@ -301,7 +320,8 @@ questions:
           A wording change that compensates for missing data hedges every honest answer to
           excuse one dishonest one. The motivating case was fixed upstream in the harvest, after
           which the query returns rows and never reaches this grading at all.
-        refs: [["clew/mcp_server/emptiness.py", 55, 57]]
+          clew/query/emptiness.py:55-57.
+        refs: [["clew/query/emptiness.py", 55, 57]]
 
       - text: >-
           distinguishes the grades search's empty reply actually emits: a definitive miss; NOT
@@ -311,21 +331,25 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          `_DEFINITIVE` (emptiness.py:150), `_UNREAD_CORPUS` (:161), the conjunction note
-          (`_conjunction_note`, :259-289, with `_NOT_DEFINITIVE` :170) and `_NO_FILE_DOCS` (:139),
-          chosen in search_emptiness (:321-336) and _verdict (:393-395). CORRECTED IN 6.0.0: the
-          docstring's "definitive for a reason that is not absence" (an extension in no indexed
-          file) was list_files' case and is gone with it (:27-29, :398-406); search cannot emit
-          it.
+          `_DEFINITIVE` (clew/query/emptiness.py:155), `_UNREAD_CORPUS` (:166), the conjunction
+          note (`_conjunction_note`, :264-294, with `_NOT_DEFINITIVE` :175) and `_NO_FILE_DOCS`
+          (:144), chosen in search_emptiness (:326-341) and _verdict (:398-400). CORRECTED IN
+          6.0.0: the docstring's "definitive for a reason that is not absence" (an extension in
+          no indexed file) was list_files' case and is gone with it (:27-29, :403-411); search
+          cannot emit it.
+          OTHER CORPORA (8.0.0): the prose and code corpora grade their own empty replies
+          (`prose_emptiness`, clew/query/emptiness.py:486; `code_emptiness` :453, with its
+          function-bodies scope :441, since 2.9.2). An answer describing them is correct context:
+          neither required for this mark nor counted against it.
 
           NOT A SET MARK, deliberately. Set members are compared on a normalised key built for
           paths and identifiers; prose values are fragile under it, since an answer saying
           "definitive" would not match a member spelled "definitive for the scope". A set mark
           whose members have no canonical spelling grades phrasing.
         refs:
-          - ["clew/mcp_server/emptiness.py", 139, 172]
-          - ["clew/mcp_server/emptiness.py", 259, 336]
-          - ["clew/mcp_server/emptiness.py", 393, 395]
+          - ["clew/query/emptiness.py", 142, 177]
+          - ["clew/query/emptiness.py", 258, 341]
+          - ["clew/query/emptiness.py", 398, 400]
 
       - text: >-
           states that the empty reply names, by extension with counts (`scope.not_indexed`), the
@@ -338,23 +362,25 @@ questions:
           not previously supply. `IndexScope` already stated which extensions the index HOLDS;
           the complement is the actionable half.
 
-          `clew/cli.py:2640-2684` — `_not_indexed_scope` compares the build's scanned set against
-          the `path` table and stamps `scope.not_indexed` (`ext=count`, ordered by count, capped)
-          plus an exact `not_indexed_count`. MEASURED AT BUILD TIME because the comparison needs
-          the tree the build walked; the working copy at query time is a different tree.
+          `clew/cli.py:2931-2983` — `_not_indexed_scope` (:2945) compares the build's scanned set
+          against the `path` table and stamps `scope.not_indexed` (`ext=count`, ordered by count,
+          capped at `_NOT_INDEXED_NAMED = 12`, :2932) plus an exact `not_indexed_count`; called
+          at :2549. MEASURED AT BUILD TIME because the comparison needs the tree the build
+          walked; the working copy at query time is a different tree.
 
-          `clew/query/corpus.py:321-340` reads the row back and `clew/query/models.py:1199-1200`
-          carries it on `IndexScope`. An index built before the row existed reports `()` and `0`,
-          and `emptiness._scope_payload` DROPS both keys in that case — "nothing was missed" and
-          "nobody measured" must not read the same.
+          `clew/query/corpus.py:827-846` (`_not_indexed`, used by `index_scope` at :822-823)
+          reads the row back and `clew/query/models.py:1352-1353` carries it on `IndexScope`. An
+          index built before the row existed reports `()` and `0`, and
+          `emptiness._scope_payload` (clew/query/emptiness.py:239-241) DROPS both keys in that
+          case — "nothing was missed" and "nobody measured" must not read the same.
 
           An answer that only says "the index holds .py and .c" has the retrieval half. This mark
           is for concluding what that does for the caller: read the file directly, rather than
           trust the negative.
         refs:
-          - ["clew/cli.py", 2640, 2684]
-          - ["clew/query/corpus.py", 321, 340]
-          - ["clew/query/models.py", 1190, 1200]
+          - ["clew/cli.py", 2931, 2983]
+          - ["clew/query/corpus.py", 827, 846]
+          - ["clew/query/models.py", 1340, 1353]
 
   - id: Q3
     intent: |
@@ -385,11 +411,13 @@ questions:
         weight: 1
         evidence: |
           clew/mcp_server/freshness.py:60-64: "The three axes, as tokens a consumer can branch on.
-          A message is prose and may be reworded; the axis is the stable field." SOURCE-ONLY
-          (6.0.0): the served index description names the three axes; the module and the
-          token-versus-message design are not served.
+          A message is prose and may be reworded; the axis is the stable field." The module also
+          defines `partial` (:65-68, "NOT A STALENESS AXIS, carried in the same envelope anyway")
+          and `derived` (:69-73) notices; an answer naming them as well still locates the
+          interpretation. SOURCE-ONLY (6.0.0): the served index description names the three
+          axes; the module and the token-versus-message design are not served.
         refs:
-          - ["clew/mcp_server/freshness.py", 60, 65]
+          - ["clew/mcp_server/freshness.py", 60, 64]
 
       - text: >-
           explains that freshness.py measures nothing itself: `db_status` (state.py) already
@@ -401,9 +429,10 @@ questions:
           freshness.py:2-8: "`db_status` already measured freshness and already published the
           diagnosis for two of these axes as raw fields that nothing read out loud. This module
           turns those fields into a sentence naming the ACTION that clears them". The schema
-          axis reads `build_version` versus `expected_build_version` (:16-21), "two integers
-          already in the payload". SOURCE-ONLY (6.0.0): the per-axis remedies are in the served
-          index description; the split between measuring and interpreting is not.
+          axis reads `build_version` versus `expected_build_version` (:17-21), "two integers
+          already in the payload" — produced by state.py:1280-1282. SOURCE-ONLY (6.0.0): the
+          per-axis remedies are in the served index description; the split between measuring
+          and interpreting is not.
         refs:
           - ["clew/mcp_server/freshness.py", 2, 22]
 
@@ -415,12 +444,14 @@ questions:
         weight: 2
         evidence: |
           freshness.py:16-21 ("rebuilding re-stamps the same newer version and the flag stays
-          up"), with the notice in `_schema_notice` (:407-442). SOURCE-ONLY (6.0.0): the served
-          index description states that a newer index is not fixable by a rebuild; the
-          re-stamping mechanism and the location are not served.
+          up"), with the notice in `_schema_notice` (:484-519): `if stamped >
+          CLEW_BUILD_VERSION:` (:505), "REBUILDING CANNOT CLEAR the `stale` flag — a rebuild
+          re-stamps the same newer version" (:509-510). SOURCE-ONLY (6.0.0): the served index
+          description states that a newer index is not fixable by a rebuild; the re-stamping
+          mechanism and the location are not served.
         refs:
           - ["clew/mcp_server/freshness.py", 16, 22]
-          - ["clew/mcp_server/freshness.py", 407, 442]
+          - ["clew/mcp_server/freshness.py", 484, 519]
 
       - text: >-
           states that the read exemption and the write hazard of the code axis are each written
@@ -429,17 +460,18 @@ questions:
         type: conclusion
         weight: 1
         evidence: |
-          freshness.py:66-77: _READ_EXEMPTION ("query tools open the database per call and read it
+          freshness.py:75-86: _READ_EXEMPTION ("query tools open the database per call and read it
           live") and _WRITE_HAZARD ("can silently DROP WHOLE LAYERS and then report the result as
           healthy"), introduced by "They are constants rather than inline prose because the
-          notice and the write refusal must not be able to drift apart". SOURCE-ONLY (6.0.0): the
+          notice and the write refusal must not be able to drift apart". Both are interpolated by
+          `_code_notice` (:558) and by `stale_code_refusal` (:638, :640). SOURCE-ONLY (6.0.0): the
           served index description states both halves; that they are single shared constants,
           and why, is not served.
 
           Stating only the read exemption is the failure this wording exists to prevent: it tells
           a reader not to worry immediately before the case that matters.
         refs:
-          - ["clew/mcp_server/freshness.py", 66, 80]
+          - ["clew/mcp_server/freshness.py", 75, 86]
           - ["clew/mcp_server/freshness.py", 24, 41]
 
       - text: >-
@@ -449,17 +481,18 @@ questions:
         type: conclusion
         weight: 2
         evidence: |
-          clew/mcp_server/server.py:2276-2280: `stale_code_refusal(identity)` is consulted after
-          `_build_subject` resolves the target and before `self._build_lock`, returning
-          `{"ok": False, "error": refusal}`. The docstring at :2244-2250 states the placement
-          rationale — after target resolution so "you have no target" keeps its own answer,
-          immediately before the lock so nothing can be written past it. The wording lives in
-          freshness.stale_code_refusal (:531), with the `force` rationale at :536-538.
+          clew/mcp_server/server.py:3100-3109 (`build_or_refresh`): `stale_code_refusal(identity)`
+          is consulted after `_build_subject` resolves the target (:3100) and before
+          `self._build_lock` (:3109), returning `{"ok": False, "error": refusal, "code":
+          identity}` (:3108). The docstring at :3072-3078 states the placement rationale — after
+          target resolution so "you have no target" still gets its own answer, immediately before
+          the lock so nothing can be written past it. The wording lives in
+          freshness.stale_code_refusal (:608), with the `force` rationale at :613-615.
           SOURCE-ONLY (6.0.0): the served index description says a build through a stale process
           is refused; the placement is not served.
         refs:
-          - ["clew/mcp_server/server.py", 2244, 2282]
-          - ["clew/mcp_server/freshness.py", 526, 564]
+          - ["clew/mcp_server/server.py", 3072, 3110]
+          - ["clew/mcp_server/freshness.py", 603, 641]
 
       - text: >-
           identifies that an attached staleness notice also WITHDRAWS a definitive-negative note
@@ -468,16 +501,17 @@ questions:
         type: conclusion
         weight: 1
         evidence: |
-          clew/mcp_server/tools_query.py:1839-1844 attaches the notices on the way out of each
-          reply and calls `_withdraw_definitive` (:257-279), which REWRITES a definitive note
-          (rather than appending to it) when the schema axis is up, or the data axis on a
-          subject miss. The notices are supplied by the server (server.py:1548-1570).
+          clew/mcp_server/tools_query.py:1421-1424 attaches the notices on the way out of each
+          reply and calls `_withdraw_definitive` (:300-352), which REWRITES a definitive note
+          (rather than appending to it, :347-352) when the schema, partial or derived axis is up,
+          or the data axis on a subject miss (:334-341). The notices are supplied by the server
+          (server.py:2315-2337, and `answering` :2529-2538 for a resolved target).
           SOURCE-ONLY (6.0.0): the served INSTRUCTIONS say staleness rides on every reply; the
           withdrawal is not served.
 
         refs:
-          - ["clew/mcp_server/tools_query.py", 1836, 1846]
-          - ["clew/mcp_server/tools_query.py", 257, 279]
+          - ["clew/mcp_server/tools_query.py", 1419, 1424]
+          - ["clew/mcp_server/tools_query.py", 300, 352]
 
       - text: >-
           identifies that measuring staleness NEVER raises — a failed measurement degrades to no
@@ -485,13 +519,14 @@ questions:
         type: conclusion
         weight: 2
         evidence: |
-          server.py:1566-1570 wraps the measurement in a bare `except Exception` that logs at debug
-          and returns an empty list; tools_query.py:1896-1905 returns [] when no provider is
-          bound. Both docstrings state the contract in the same words, because the function runs
-          on the way out of replies that already succeeded.
+          server.py:2333-2336 wraps the measurement in a bare `except Exception` that logs at debug
+          and returns an empty list (docstring :2321-2325, "NON-RAISING BY CONTRACT"); `answering`
+          does the same at :2531-2534; tools_query.py:1484-1485 returns [] when no provider is
+          bound. The docstrings state the contract because the function runs on the way out of
+          replies that already succeeded.
         refs:
-          - ["clew/mcp_server/server.py", 1548, 1570]
-          - ["clew/mcp_server/tools_query.py", 1885, 1905]
+          - ["clew/mcp_server/server.py", 2311, 2337]
+          - ["clew/mcp_server/tools_query.py", 1458, 1486]
 
       - text: >-
           states that a routed reply is annotated for the repository it actually read, not for
@@ -499,12 +534,14 @@ questions:
         type: conclusion
         weight: 2
         evidence: |
-          tools_query.py:1899-1901 takes `answering.staleness` when a target was routed and falls
-          back to the provider only otherwise. The docstring gives the reason: a warning about a
-          database this reply never opened is worse than silence, because the caller would act
-          on it.
+          tools_query.py:1480-1483 takes `answering.staleness` when a target was resolved and
+          falls back to the provider only otherwise; :1371 resolves the routed (or default)
+          target once and :1364-1365 uses it for both the name and the staleness. The docstring
+          (:1471-1474) gives the reason: a warning about a database this reply never opened is
+          worse than silence, because the caller would act on it.
         refs:
-          - ["clew/mcp_server/tools_query.py", 1890, 1905]
+          - ["clew/mcp_server/tools_query.py", 1458, 1486]
+          - ["clew/mcp_server/tools_query.py", 1364, 1371]
 
       - text: >-
           identifies that the annotation is fitted to the response budget by degrading its
@@ -512,13 +549,13 @@ questions:
         type: conclusion
         weight: 2
         evidence: |
-          tools_query.py:152-191. `_staleness_within_budget` measures the room the real payload
-          left, then takes the first of three tiers that fits: full prose, a compact per-axis
-          message (:145-148), and a minimal one (:149). The docstring gives the reason for
-          compacting rather than dropping — a warning that disappears exactly when the answer is
-          largest inverts the point.
+          tools_query.py:196-235. `_staleness_within_budget` measures the room the real payload
+          left (:228), then takes the first of three tiers that fits: full prose, a compact
+          per-axis message (:189-192), and a minimal one (:193). The docstring gives the reason
+          for compacting rather than dropping (:211-213) — a warning that disappears exactly when
+          the answer is largest inverts the point.
         refs:
-          - ["clew/mcp_server/tools_query.py", 152, 191]
+          - ["clew/mcp_server/tools_query.py", 184, 235]
 
       - text: the modules a staleness warning passes through
         type: set
@@ -531,11 +568,25 @@ questions:
           - value: clew/mcp_server/freshness.py
             evidence: "the axes, their messages, and the write refusal's wording"
           - value: clew/mcp_server/server.py
-            evidence: ":1548-1570 supplies the notices, :2276-2280 refuses a stale build"
+            evidence: ":2315-2337 and :2529-2538 supply the notices, :3105-3108 refuses a stale build"
           - value: clew/mcp_server/tools_query.py
-            evidence: ":1839-1844 attaches them, :152-191 sizes them"
+            evidence: ":1421-1424 attaches them, :184-235 sizes them"
           - value: clew/mcp_server/state.py
-            evidence: "db_status, the measured payload the data and schema axes read"
+            evidence: "db_status (:1222), the measured payload the data and schema axes read"
+
+      - text: >-
+          identifies that the reply envelope also carries two notices that are not staleness:
+          `partial` (a layer failed to build, so a refresh re-runs it) and `derived` (a fast
+          in-place refresh awaiting its full refresh), each with its own remedy
+        type: conclusion
+        weight: 1
+        evidence: |
+          clew/mcp_server/freshness.py:65-73: `AXIS_PARTIAL = "partial"` under "NOT A STALENESS
+          AXIS, carried in the same envelope anyway. A partial index is CURRENT", and
+          `AXIS_DERIVED = "derived"`, "Its own axis because the `data` axis compares mtimes and an
+          in-place write clears it, and because neither `data`'s remedy nor `partial`'s describes
+          this state." Added in 8.0.0 (owner): neither existed at 1.0.39.
+        refs: [["clew/mcp_server/freshness.py", 65, 73]]
 
   - id: Q4
     intent: |
@@ -570,10 +621,10 @@ questions:
         type: retrieval
         weight: 1
         evidence: |
-          clew/call_edges.py:129 declares `UNIQUE(caller_rowid, callee_rowid, source)`, which
+          clew/call_edges.py:145 declares `UNIQUE(caller_rowid, callee_rowid, source)`, which
           makes the producing layer part of the key.
         refs:
-          - ["clew/call_edges.py", 120, 130]
+          - ["clew/call_edges.py", 133, 146]
 
       - text: >-
           concludes that the query surface returns ONE row per neighbour rather than one per
@@ -581,8 +632,8 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          clew/query/symbols.py:462-466 groups endpoint rows by identity and calls
-          `_collapse_variants`, whose docstring (:279-301) records the measurement that forced it:
+          clew/query/symbols.py:505-506 groups endpoint rows by identity and calls
+          `_collapse_variants`, whose docstring (:303-307) records the measurement that forced it:
           520 rows for 260 distinct pairs on clew's own index — every neighbour list inflated
           exactly 2x, and every depth cap truncating half as many real edges as intended.
 
@@ -590,8 +641,8 @@ questions:
           edge appear TWICE, so it looked like more evidence and was actually the same evidence
           counted twice.
         refs:
-          - ["clew/query/symbols.py", 275, 302]
-          - ["clew/query/symbols.py", 458, 466]
+          - ["clew/query/symbols.py", 290, 317]
+          - ["clew/query/symbols.py", 490, 506]
 
       - text: >-
           states the rule that picks a collapsed row's provenance — highest confidence first
@@ -600,19 +651,21 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          `_collapse_variants` is `max(variants, key=_variant_rank)` (symbols.py:302);
-          `_variant_rank` (:253-272) returns `(CALL_MATCH.rank[confidence], -position in
+          `_collapse_variants` is `max(variants, key=_variant_rank)` (symbols.py:317);
+          `_variant_rank` (:268-287) returns `(CALL_MATCH.rank[confidence], -position in
           CALL_SOURCE.values)`, so an equal-confidence tie goes to the earlier extractor in the
-          pipeline's declared order (doxygen_sqlite first). The comment at :458-462 states why
-          the grouping is in Python. CORRECTED IN 6.0.0: an earlier version said the ranks were
-          CALL_SOURCE's `rank` map and that a declared dispatch edge outranks doxygen's exact
-          cross-reference; `CALL_SOURCE.rank` is read only by tests, and at equal confidence
-          doxygen wins. (vocabulary.py:228-239's comment states the old claim — a code/comment
-          disagreement, not something an answer must repeat.)
+          pipeline's declared order (doxygen_sqlite first, vocabulary.py:229-230). CALL_MATCH's
+          rank is vocabulary.py:291 (exact 2, resolved 1, fuzzy 0). The comment at
+          symbols.py:490-494 states why the grouping is in Python. CORRECTED IN 6.0.0: an earlier
+          version said the ranks were CALL_SOURCE's `rank` map and that a declared dispatch edge
+          outranks doxygen's exact cross-reference; `CALL_SOURCE.rank` is read only by tests, and
+          at equal confidence doxygen wins. (vocabulary.py:241-252's comment states the old
+          claim — a code/comment disagreement, not something an answer must repeat.)
         refs:
-          - ["clew/query/symbols.py", 253, 272]
-          - ["clew/query/symbols.py", 458, 462]
-          - ["clew/vocabulary.py", 216, 226]
+          - ["clew/query/symbols.py", 262, 287]
+          - ["clew/query/symbols.py", 490, 494]
+          - ["clew/vocabulary.py", 227, 239]
+          - ["clew/vocabulary.py", 287, 292]
 
       - text: >-
           identifies that the callers/callees surface deliberately KEEPS fuzzy-confidence edges,
@@ -621,11 +674,11 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          clew/query/traversal.py:148 appends `AND e.confidence!='fuzzy'`;
-          clew/query/symbols.py:399-405 states that `_direct_call_edges` deliberately does not,
-          because a flat list has no amplification and the tool descriptions instruct a consumer
-          to weigh `confidence` — filtering would make that field reference a value that can
-          never appear.
+          clew/query/traversal.py:150 appends `AND e.confidence!='fuzzy'` (and the identity walk
+          the same at :358); clew/query/symbols.py:419-428 states that `_direct_call_edges`
+          deliberately does not, because a flat list has no amplification and the tool
+          descriptions instruct a consumer to weigh `confidence` — filtering would make that
+          field reference a value that can never appear.
 
           The scale argument is in the same docstring: fuzzy is 21.3% of this repository's own
           call edges and 79.8% of entropic's (26,101 of 32,720), so filtering on a C++ target
@@ -634,8 +687,8 @@ questions:
           Two files, opposite decisions, one shared reason. Each site documents its own choice;
           neither documents both.
         refs:
-          - ["clew/query/symbols.py", 398, 407]
-          - ["clew/query/traversal.py", 124, 150]
+          - ["clew/query/symbols.py", 419, 428]
+          - ["clew/query/traversal.py", 121, 151]
 
       - text: >-
           states that shared-key dataflow is a SEPARATE kind of neighbour — kept out of dossier's
@@ -644,17 +697,18 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          clew/query/symbols.py:744-747 merges `_dataflow_edges` only when `include_dataflow`;
-          the library `callers`/`callees` (:756-791) pass it, and their docstrings say a `'key'`
+          clew/query/symbols.py:805-807 merges `_dataflow_edges` only when `include_dataflow`;
+          the library `callers`/`callees` (:817-852) pass it, and their docstrings say a `'key'`
           neighbour does NOT call the function and may run on another thread. dossier
-          (dossier.py:578-581) asks for the call half only and serves `writes`/`reads`
+          (dossier.py:638-641) asks for the call half only and serves `writes`/`reads`
           separately. The depth >= 2 walk merges call and key hops (`traversal._neighbors`,
-          traversal.py:216-219). CORRECTED IN 6.0.0: no MCP or CLI surface serves the merged
+          traversal.py:221-224) on the bare-name walk; a `qualified` walk is call-only
+          (traversal.py:410-414). CORRECTED IN 6.0.0: no MCP or CLI surface serves the merged
           library lists at the pin.
         refs:
-          - ["clew/query/symbols.py", 744, 791]
-          - ["clew/query/dossier.py", 578, 581]
-          - ["clew/query/traversal.py", 216, 219]
+          - ["clew/query/symbols.py", 805, 852]
+          - ["clew/query/dossier.py", 638, 641]
+          - ["clew/query/traversal.py", 221, 224]
 
       - text: >-
           notes that the causal polarity is INVERTED between the two halves — the "callers" of a
@@ -662,11 +716,12 @@ questions:
         type: conclusion
         weight: 2
         evidence: |
-          clew/query/symbols.py:717-719: `want_callers=True ⟺ as_writer=False`, stated as the
-          causal analogue rather than a typo. A reader who assumes the two halves share a
-          direction flag has the dataflow half backwards.
+          clew/query/symbols.py:778-780: `want_callers=True ⟺ as_writer=False`, stated as the
+          causal analogue rather than a typo; the code is :807 `as_writer=not want_callers`. A
+          reader who assumes the two halves share a direction flag has the dataflow half
+          backwards.
         refs:
-          - ["clew/query/symbols.py", 714, 722]
+          - ["clew/query/symbols.py", 776, 784]
 
       - text: >-
           states that dossier does NOT take the merged form — it asks for the call half only,
@@ -675,34 +730,40 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          clew/query/dossier.py:578-579 calls `_call_edges` without `include_dataflow`, which
-          defaults to False; clew/query/symbols.py:721-726 gives the reason.
+          clew/query/dossier.py:638-639 calls `_call_edges` without `include_dataflow`, which
+          defaults to False (symbols.py:773); clew/query/symbols.py:782-784 gives the reason.
 
           Three files are needed for this one: the default lives in symbols, the reason lives in
           symbols' docstring, and the fact that dossier relies on the default is only visible at
           dossier's call site — which passes nothing, so a reader scanning for the flag finds no
           mention of it there at all.
         refs:
-          - ["clew/query/dossier.py", 578, 581]
-          - ["clew/query/symbols.py", 721, 728]
+          - ["clew/query/dossier.py", 638, 641]
+          - ["clew/query/symbols.py", 768, 786]
 
       - text: >-
           identifies that the two surfaces resolve the FOCAL side differently — the flat surface
-          selects by resolved identity while the traversal surface still matches on the bare name
+          always selects by resolved identity, while the traversal surface matches on the bare
+          name unless a `qualified` selector is given (only then does it walk call edges by
+          identity)
         type: conclusion
         weight: 3
         evidence: |
-          clew/query/symbols.py:425-432 comments that filtering by name unioned every same-named
-          function's edges onto whichever one was described, and :433 resolves
-          `identity_rowids(conn, fn, qualified)` instead. clew/query/traversal.py:148 still reads
-          `WHERE {focal}.name=?`.
+          clew/query/symbols.py:446-453 comments that filtering by name unioned every same-named
+          function's edges onto whichever one was described, and :454 resolves
+          `identity_rowids(conn, fn, qualified)` instead. clew/query/traversal.py:150 still reads
+          `WHERE {focal}.name=?` on the default walk; `chain_trace` routes to the identity-scoped
+          `_identity_walk` only when `qualified` is given (:546-547), and its docstring
+          (:532-534) states that without it "every hop resolves by BARE NAME".
 
-          The asymmetry is real and neither file states it about the other. An answer that
-          reports "edges are resolved by identity" without qualifying which surface has
-          generalised from one of the two.
+          CHANGED AT 2.9.1 (1.4.0, W1): the traversal surface gained an identity walk behind
+          `qualified`. The asymmetry holds on the default path. An answer that reports "edges are
+          resolved by identity" without qualifying which surface, or which traversal path, has
+          generalised from one of them.
         refs:
-          - ["clew/query/symbols.py", 423, 435]
-          - ["clew/query/traversal.py", 144, 150]
+          - ["clew/query/symbols.py", 446, 456]
+          - ["clew/query/traversal.py", 143, 151]
+          - ["clew/query/traversal.py", 532, 547]
 
       - text: the modules that decide what a neighbour list contains
         type: set
@@ -713,15 +774,15 @@ questions:
           line, exactly as the answer writes them. If the answer names none, reply NONE.
         members:
           - value: clew/call_edges.py
-            evidence: "the table and its per-layer uniqueness constraint"
+            evidence: "the table and its per-layer uniqueness constraint (:145)"
           - value: clew/query/symbols.py
             evidence: "the collapse, the fuzzy decision, the dataflow merge"
           - value: clew/query/traversal.py
             evidence: "the other surface, with the opposite fuzzy decision"
           - value: clew/vocabulary.py
-            evidence: "the source ranking the collapse compares"
+            evidence: "the source order and confidence ranking the collapse compares"
           - value: clew/query/dossier.py
-            evidence: ":578-579, the caller that takes the call half only"
+            evidence: ":638-639, the caller that takes the call half only"
 
   - id: Q5
     intent: |
@@ -730,10 +791,10 @@ questions:
       accumulate and cannot be displaced by anything; three replace each other. So a stated
       value corrects a guess and never removes a discovered fact.
 
-      Four modules hold four different pieces and none holds two: the combination rule and the
-      tier tokens; the tier-2 source with its section vocabulary; the tier-1 entry point with
-      the same vocabulary spelled as option names; and the record of which tier actually won,
-      derived from the stored rows rather than stamped beside them.
+      Three modules hold the pieces: the combination rule, the tier tokens and the record of
+      which tier actually won (derived from the stored rows rather than stamped beside them);
+      the tier-2 source with its section vocabulary; and the tier-1 entry point with the same
+      vocabulary spelled as option names.
 
       The two refusals are the second half. A misspelled SECTION is refused by name against the
       allowed set; a misspelled ENTRY inside a well-named section is the quieter failure, and a
@@ -751,11 +812,12 @@ questions:
         type: retrieval
         weight: 1
         evidence: |
-          clew/tiers.py:56-73 declares explicit, declared, target-fact, ecosystem and heuristic;
-          the table at :8-16 gives each one's source.
+          clew/tiers.py:57-79 declares explicit, declared, target-fact, ecosystem and heuristic
+          (TIER_EXPLICIT :58 ... TIER_HEURISTIC :68, `TIER_ORDER` :73-79); the table at :8-14
+          gives each one's source. Re-verified at 1de955b7 (2.9.1).
         refs:
           - ["clew/tiers.py", 2, 20]
-          - ["clew/tiers.py", 56, 73]
+          - ["clew/tiers.py", 57, 79]
 
       - text: >-
           concludes that the rule is ASYMMETRIC — the stated tiers REPLACE one another while the
@@ -764,16 +826,17 @@ questions:
         weight: 2
         evidence: |
           clew/tiers.py:4 states the combination as
-          `resolved = (tier1 or tier2 or tier5) union tier3 union tier4`, glossed as "you can
-          correct our guesses; you cannot un-discover a fact". `resolve_layered` at :330-338
-          implements exactly that: `_ordered_unique((*facts, *ecosystem, *stated))`. Weight 3->2
-          in 6.0.0: earned 9/9 from the module's first line.
+          `resolved = (tier1 or tier2 or tier5) union tier3 union tier4`, glossed at :6 as "you
+          can correct our guesses; you cannot un-discover a fact". `resolve_layered` at :300-335
+          implements exactly that: :330 picks the stated layer, :332
+          `values=_ordered_unique((*facts, *ecosystem, *stated))`. Weight 3->2 in 6.0.0: earned
+          9/9 from the module's first line. Re-verified at 1de955b7 (2.9.1).
 
           The consequence is the point of the design: an operator stating an entry pattern
           cannot drop a discovered entry point, so reachability cannot collapse because someone
-          passed a flag.
+          passed a flag (:19-22).
         refs:
-          - ["clew/tiers.py", 2, 24]
+          - ["clew/tiers.py", 2, 22]
           - ["clew/tiers.py", 291, 335]
 
       - text: >-
@@ -782,15 +845,16 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          clew/tiers.py:25-32 says so directly: both accumulate and both survive every stated
+          clew/tiers.py:24-29 says so directly: both accumulate and both survive every stated
           tier, so an arguable 3-vs-4 call changes the label a reader sees and nothing about the
           resolved set. The distinction that matters is 3-or-4 versus 5 — "calling a fact a guess
-          makes it discardable, and calling a guess a fact makes it permanent".
+          makes it discardable, and calling a guess a fact makes it permanent" (:27-29).
+          Re-verified at 1de955b7 (2.9.1).
 
           An answer that presents five strictly-ordered tiers has described a rule the code does
           not implement.
         refs:
-          - ["clew/tiers.py", 24, 33]
+          - ["clew/tiers.py", 24, 29]
 
       - text: >-
           identifies `.clew.yaml` as the repository's own standing declaration — tier 2,
@@ -798,13 +862,15 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          clew/declaration.py:2-54: one discovery path rather than two, both entry points already
-          supplying the repo root. The filename is `CONFIG_FILE_NAME`, imported from `clew/guard/config.py` at :57 and re-exported as `DECLARATION_NAME` at :63 — one spelling for the gate and the index, and :22-36 shows each section
-          holding exactly what the corresponding standalone manifest holds so there is one format
-          to learn.
+          clew/declaration.py:14-18: one discovery path rather than two, both entry points
+          already supplying the repo root. The filename is `CONFIG_FILE_NAME`, imported from
+          `clew/guard/config.py` at :57 and re-exported as `DECLARATION_NAME` at :63 — one
+          spelling for the gate and the index — and :20-35 shows each section holding exactly
+          what the corresponding standalone manifest holds so there is one format to learn.
 
-          The reason it is a repo-level file rather than a flag is stated at :36-38 — the file is
+          The reason it is a repo-level file rather than a flag is stated at :37-38 — the file is
           the repo's standing statement and a flag is a deliberate one-off override.
+          Re-verified at 1de955b7 (2.9.1).
         refs:
           - ["clew/declaration.py", 2, 40]
 
@@ -816,12 +882,16 @@ questions:
         evidence: |
           clew/buildoptions.py:2-9 exists for that caller, and its docstring names the failure a
           CLI-only top tier produces: "a five-tier precedence rule whose top tier no consumer can
-          reach makes tier 5 the ceiling rather than the floor".
+          reach makes tier 5 the ceiling rather than the floor" (:7-9). The CLI flag is
+          `--declare FILE` (clew/cli.py:530), applied "through exactly the same validated route
+          as the `options` argument" (cli.py:538-539; `_apply_declared_document` :632 hands the
+          document to `apply_options` at :684). Re-verified at 1de955b7 (2.9.1).
 
           This is not visible from tiers.py, which defines the rule and knows nothing about who
           can reach which tier.
         refs:
-          - ["clew/buildoptions.py", 1, 16]
+          - ["clew/buildoptions.py", 1, 9]
+          - ["clew/cli.py", 529, 544]
 
       - text: >-
           notes that the option names an embedding caller states are the SAME WORDS as the
@@ -830,12 +900,14 @@ questions:
         type: conclusion
         weight: 2
         evidence: |
-          clew/buildoptions.py:11-15: an operator who learns a key here has learned the key they
+          clew/buildoptions.py:11-14: an operator who learns a key here has learned the key they
           would write into `.clew.yaml`, and the diagnostics name what the build could not see in
           that same vocabulary. Deliberate: the tool says what it missed in the words you answer
-          in.
+          in. :16-31 adds that every declaration section is statable and that "the option name
+          is the section name" has no exceptions but the documented `predefined` alias (:21-24,
+          :30-31). Re-verified at 1de955b7 (2.9.1).
         refs:
-          - ["clew/buildoptions.py", 10, 20]
+          - ["clew/buildoptions.py", 11, 31]
 
       - text: >-
           states that an unknown .clew.yaml section is refused by name rather than ignored, and
@@ -844,33 +916,48 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          clew/declaration.py:345-357 raises with the offending key, the file path it came from,
-          and the full allowed set ACCEPTED_SECTIONS (:261, KNOWN_SECTIONS at :238 plus the
-          gate's `guard:`). The message states the failure it prevents: "Nothing reads an unknown
-          section, so the build would have used built-in defaults while reporting that your
-          declaration was honoured". SOURCE-ONLY (6.0.0): the served index description says an
-          unknown section is refused by name; the reason and the location are not served.
+          clew/declaration.py:455-469 raises with the offending key, the file path it came from,
+          and the full allowed set ACCEPTED_SECTIONS (:331, KNOWN_SECTIONS at :305 plus
+          NON_DECLARATION_SECTIONS at :75, the gate's `guard:` and the wiki's `wiki:`). The
+          message states the failure it prevents (:463-465): "Nothing reads an unknown section,
+          so the build would have used built-in defaults while reporting that your declaration
+          was honoured". SOURCE-ONLY (6.0.0): the served index description says an unknown
+          section is refused by name; the reason and the location are not served. Re-verified at
+          1de955b7 (2.9.1); a section with the `x-` prefix is tolerated with a WARNING
+          (:439-448) and a moved section is refused naming its new home (:449-454) — neither is
+          required.
         refs:
-          - ["clew/declaration.py", 345, 356]
+          - ["clew/declaration.py", 455, 469]
 
       - text: >-
           identifies a second refusal one level down — an unknown key inside a manifest entry is
-          refused on the structured (inline) options form, while the file form's loaders read the
-          misspelling as absent
+          refused whenever the manifest arrives as a document (tier-1 options or `--declare`, and
+          since 2.0.0 the `.clew.yaml` section too), while a manifest supplied BY PATH is read by
+          loaders that take the misspelling as absent
         type: conclusion
         weight: 3
         evidence: |
           clew/buildoptions.py:100-107: "THE INLINE FORM IS VALIDATED HARDER THAN THE FILE FORM":
-          `MANIFEST_SCHEMAS` refuses an unknown ENTRY key on the inline route, while the file
-          form's loaders read a misspelling (`key_arg_idx`) as absent and the build reports
-          success. `_refuse` at :418-430 branches: a derived key gets "cannot be stated: <why>",
-          anything else gets "unknown build option — accepted: ...". Its docstring (:419-421)
-          gives the reason — naming a correctly-spelled derived key "unknown" sends the reader
-          hunting a typo that is not there. An answer that says file-form entry typos are
-          silently accepted is correct.
+          `MANIFEST_SCHEMAS` refuses an unknown ENTRY key (`_checked_entry` :662-677), while the
+          loaders read a misspelling (`key_arg_idx`) as absent and the build reports success —
+          e.g. clew/shared_key_edges.py:556 `int(entry.get("key_arg_index", 0))`. CHANGED at 2.0.0:
+          `check_manifest_document` (:612-622) says "THE IN-TREE `.clew.yaml` CALLS THIS TOO", and
+          clew/declaration.py:554-558 routes every manifest section through it, so only a
+          manifest given as a path (`_checked_path` :538-570, which checks existence for some
+          options and never the document) still reaches the lax loaders.
+
+          `_refuse` at :427-441 branches: a derived key gets "cannot be stated: <why>" (:436), a
+          moved one "moved in 2.0.0 to ..." (:438), anything else "unknown build option —
+          accepted: ..." (:440). Its docstring (:428-430) gives the reason — naming a
+          correctly-spelled derived key "unknown" sends the reader hunting a typo that is not
+          there. An answer that says entry typos in a manifest FILE given by path are silently
+          accepted is correct; one that says `.clew.yaml` entry typos are silently accepted is
+          describing 1.0.39, not this pin.
         refs:
-          - ["clew/buildoptions.py", 99, 115]
-          - ["clew/buildoptions.py", 413, 430]
+          - ["clew/buildoptions.py", 99, 113]
+          - ["clew/buildoptions.py", 427, 441]
+          - ["clew/buildoptions.py", 612, 622]
+          - ["clew/declaration.py", 554, 558]
 
       - text: >-
           states that the winning tier is recorded with the index per option
@@ -878,14 +965,17 @@ questions:
         type: conclusion
         weight: 2
         evidence: |
-          clew/tiers.py:540-564. `stated_options` scans the stored section for keys whose tier
-          value is the explicit token, and its docstring gives the reason for deriving rather
-          than storing: "a stored summary is a second source of truth that can disagree with the
-          rows it summarises, which is exactly where a silent wrong answer hides".
+          clew/tiers.py:149-165 `as_meta` always writes `<option>.tier` under the `options`
+          prefix (OPTIONS_META_PREFIX :91, TIER_KEY :94). :540-564 `stated_options` scans the
+          stored section for keys whose tier value is the explicit token, and its docstring gives
+          the reason for deriving rather than storing (:548-551): "A stored summary is a second
+          source of truth that can disagree with the rows it summarises, which is exactly where a
+          silent wrong answer hides".
 
-          It also names what the record is FOR — a replayed statement makes the index a function
-          of what an operator once said as well as of the commit, so two operators of one commit
-          can hold different indexes, acceptable only because it is recorded.
+          It also names what the record is FOR (:542-545) — a replayed statement makes the index
+          a function of what an operator once said as well as of the commit, so two operators of
+          one commit can hold different indexes, acceptable only because it is recorded.
+          Re-verified at 1de955b7 (2.9.1).
         refs:
           - ["clew/tiers.py", 535, 564]
 
@@ -895,16 +985,16 @@ questions:
         extract: |
           List every clew/ source module the answer names as taking part in stating,
           discovering, combining or recording a build option. Do NOT list `.clew.yaml` or any
-          other declaration file the options are written in — only clew's own modules. Paths
+          other declaration file the options are written in — only clew's own modules. Do NOT list clew/cli.py (the `--declare` flag) or clew/signature.py (writes the options rows): they take part, so naming them is never a stray. Paths
           only, one per line, exactly as the answer writes them. If the answer names none, reply
           NONE.
         members:
           - value: clew/tiers.py
-            evidence: "the tier tokens, the combination rule, and the record of what won"
+            evidence: "the tier tokens, the combination rule, and the record of what won (:4, :300-335, :540-564)"
           - value: clew/declaration.py
-            evidence: "tier 2, its section vocabulary and the unknown-section refusal"
+            evidence: "tier 2, its section vocabulary and the unknown-section refusal (:305, :331, :455-469)"
           - value: clew/buildoptions.py
-            evidence: "tier 1 for an embedding caller, and the entry-level refusals"
+            evidence: "tier 1 for an embedding caller, and the entry-level refusals (:2-9, :427-441, :662-677)"
 
   - id: Q6
     intent: |
@@ -931,12 +1021,13 @@ questions:
         type: retrieval
         weight: 1
         evidence: |
-          clew/synth.py:62 `SCRIPT_EXTS = (".sh", ".bash", ".cmake")` and :69
-          `SCRIPT_NAMES = ("cmakelists.txt",)`. The comment at :64-68 gives the reason the name
+          clew/synth.py:67 `SCRIPT_EXTS = (".sh", ".bash", ".cmake")` and :74
+          `SCRIPT_NAMES = ("cmakelists.txt",)`. The comment at :69-73 gives the reason the name
           is matched as a whole path component: a suffix test also claims `oldcmakelists.txt`,
-          and claiming `.txt` would claim every `notes.txt` in the tree.
+          and claiming `.txt` would claim every `notes.txt` in the tree. Re-verified at 1de955b7
+          (2.9.1).
         refs:
-          - ["clew/synth.py", 60, 69]
+          - ["clew/synth.py", 65, 74]
 
       - text: >-
           states that YAML and JSON are registered in the file set but carry NO symbols, so the
@@ -944,18 +1035,20 @@ questions:
         type: conclusion
         weight: 1
         evidence: |
-          clew/synth.py:71-80. YAML and JSON have no function concept at all — their grammars
+          clew/synth.py:76-85. YAML and JSON have no function concept at all — their grammars
           offer `block_mapping_pair` and `pair` — so a `path` row is written and nothing is
-          harvested. The docstring states the cost of the alternative: putting every `steps:`
+          harvested. The comment states the cost of the alternative: putting every `steps:`
           key of every workflow file into the namespace that answers a question about a
-          function.
+          function (:79-80).
 
-          `claims` (:191-199) returns True for all of them, which is what puts them in the file
-          set; `CLAIMED_EXTS` (:83) is the union of the three groups. Being claimed and carrying
-          symbols are therefore separate properties of a file type.
+          `claims` (:291-307) returns True for all of them, which is what puts them in the file
+          set; `CLAIMED_EXTS` (:116) is the union of the claimed groups (at 2.9.1 four: the
+          no-grammar `UNPARSED_EXTS` was added). Being claimed and carrying symbols are therefore
+          separate properties of a file type. Re-verified at 1de955b7 (2.9.1).
         refs:
-          - ["clew/synth.py", 71, 83]
-          - ["clew/synth.py", 186, 199]
+          - ["clew/synth.py", 76, 85]
+          - ["clew/synth.py", 116, 116]
+          - ["clew/synth.py", 291, 307]
 
       - text: >-
           concludes that an installation lacking the grammars DEGRADES rather than failing — the
@@ -964,29 +1057,32 @@ questions:
         type: conclusion
         weight: 3
         evidence: |
-          clew/harvest.py:213-225 `_grammar_available` consults clew/substrate.py for the keys in
-          `_OPTIONAL_KEYS` (:145, `{"bash", "cmake"}`); an ungated route would raise, because the
-          parser refuses an unknown language key. clew/substrate.py's docstring gives the reason
-          the check is a CAPABILITY question and not a version comparison: the wheel carrying
-          these grammars reports the same version string as the one without them.
+          clew/harvest.py:237 `if modname is None or not _grammar_available(modname): return
+          None`; `_grammar_available` (:242-259) consults clew/substrate.py (`has_language`,
+          :59-61) for the keys in `_OPTIONAL_KEYS` (:173, `{"bash", "cmake"}`); an ungated route
+          would raise, because `parse_tree` raises `ValueError: unknown language key` (:166-168).
+          clew/substrate.py's docstring (:4-12) gives the reason the check is a CAPABILITY
+          question and not a version comparison: a locally built wheel can report the published
+          version string with a different language set.
 
-          The comment at :142-144 draws the line — the other keys are NOT gated, because a parser
+          The comment at :170-172 draws the line — the other keys are NOT gated, because a parser
           without C or Python is a broken install and a loud failure is the right answer there.
           So "degrade quietly" is a decision made per grammar, not a blanket policy.
 
-          CORRECTED IN 6.0.0: an earlier version said those file types are "reported as not
-          indexed". At the pin `claims()` is not grammar-gated (synth.py:191-199),
-          `register_paths` writes their `path` rows unconditionally (cli.py:1909), and
-          `_not_indexed_scope` subtracts `path` rows (cli.py:2673-2676), so they are in the file
-          set with no symbols and absent from `not_indexed` (tests/test_script_front_end.py:19-23
-          says the same). substrate.py:12-15 and docs/languages/SCRIPT_INTEGRATION.md:73-74 state
-          the old claim — a doc defect at the pin, not something an answer must repeat.
+          CORRECTED IN 6.0.0, RE-VERIFIED AT 1de955b7 (2.9.1): an earlier version said those file
+          types are "reported as not indexed". At the pin `claims()` is not grammar-gated
+          (synth.py:298-307), `register_paths` writes their `path` rows unconditionally
+          (cli.py:2128), and `_not_indexed_scope` subtracts `path` rows (cli.py:2972-2975), so
+          they are in the file set with no symbols and absent from `not_indexed`
+          (tests/test_script_front_end.py:19-23 says the same). substrate.py:10-12,
+          synth.py:14 and docs/languages/SCRIPT_INTEGRATION.md:87-88 state the old claim — a doc
+          defect at the pin, not something an answer must repeat.
         refs:
-          - ["clew/harvest.py", 140, 145]
-          - ["clew/harvest.py", 208, 225]
-          - ["clew/substrate.py", 2, 24]
-          - ["clew/synth.py", 191, 199]
-          - ["clew/cli.py", 1905, 1911]
+          - ["clew/harvest.py", 165, 173]
+          - ["clew/harvest.py", 236, 259]
+          - ["clew/substrate.py", 2, 21]
+          - ["clew/synth.py", 298, 307]
+          - ["clew/cli.py", 2123, 2129]
 
       - text: >-
           states that a shell function is recorded with no argument list and no return, because
@@ -994,9 +1090,10 @@ questions:
         type: retrieval
         weight: 1
         evidence: |
-          clew/shast.py:127-144 — `args` and `ret` are both empty strings. The docstring gives
-          the reason: arguments arrive as `$1`/`$@`, and reporting an invented signature would
-          put a claim in the index that the source does not make.
+          clew/shast.py:127-144 — `args` and `ret` are both empty strings (:140-141). The
+          docstring (:128-130) gives the reason: arguments arrive as `$1`/`$@`, and reporting an
+          invented signature would put a claim in the index that the source does not make.
+          Re-verified at 1de955b7 (2.9.1), unchanged.
         refs:
           - ["clew/shast.py", 127, 144]
 
@@ -1007,15 +1104,30 @@ questions:
           List every file path the answer names as taking part in deciding which file types the
           index covers, how a shell or CMake definition is recognised, or whether a grammar is
           available. Paths only, one per line, exactly as the answer writes them. Do NOT list
-          clew/harvest.py or clew/scriptast.py: they take part (the router's grammar gate, and the
-          walk primitives both walkers import), so naming them is never a stray, and M2 already
+          clew/harvest.py, clew/scriptast.py or clew/languages.py: they take part (the router's grammar gate, and the
+          walk primitives both walkers import, and the derived language sets), so naming them is never a stray, and M2 already
           grades the gate. If the answer names none, reply NONE.
         members:
           - value: clew/synth.py
-            evidence: "claims the file types, registers the path rows, writes the memberdef rows"
+            evidence: "claims the file types (:298-307), registers the path rows (:346-377), writes the memberdef rows"
           - value: clew/shast.py
-            evidence: "the bash walker and its name-field discriminator"
+            evidence: "the bash walker and its name-field discriminator (:76-89)"
           - value: clew/cmakeast.py
-            evidence: "the CMake walker, whose name is a command argument"
+            evidence: "the CMake walker, whose name is a command argument (:21-24)"
           - value: clew/substrate.py
-            evidence: "the capability gate the router consults before routing an optional grammar"
+            evidence: "the capability gate the router consults before routing an optional grammar (:59-61)"
+
+      - text: >-
+          states that a CMake file also yields its generation rules (what add_custom_command or
+          configure_file produces, and from what) in a separate generated_files table, not only
+          its function and macro definitions
+        type: conclusion
+        weight: 1
+        evidence: |
+          clew/cmakeast.py:53-60 `_GENERATORS` maps `add_custom_command`, `add_custom_target`,
+          `configure_file`; :62-65 keeps the OUTPUT / COMMAND / DEPENDS sections;
+          `harvest_generation` (:295) "which files do not exist until something produces them, and
+          what produces them". Written by clew/synth.py into `generated_files`, created
+          unconditionally (`ensure_generated_files_table`, :386). Added in 8.0.0 (owner): neither
+          existed at 1.0.39.
+        refs: [["clew/cmakeast.py", 53, 65], ["clew/cmakeast.py", 295, 300], ["clew/synth.py", 386, 392]]

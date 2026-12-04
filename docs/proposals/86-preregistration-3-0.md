@@ -1,6 +1,6 @@
 # #86 Pre-registration for the 3.0.0 grid
 
-status: approved (owner Q/A 2026-12-04)
+status: landed (2.9.2)
 milestone: v3.0.0
 
 ## Problem
@@ -78,3 +78,15 @@ Answered:
 3. Never fewer than 3 replicates.
 4. All three arms for both models.
 5. Self is re-pinned to the 2.9 release commit rather than served at 1.0.39 (a6dd8ed).
+
+## As built
+- acceptance/runs/3.0.0/PRE-REGISTRATION.md and RUN-COMMAND.md:
+  - clew 2.9.2 (3877b902), the models, judge, grader and rubric versions;
+  - seed 7, N = 5 with the dry run kept as replicate 1;
+  - the dry-run throughput section waits for the run.
+- tests/test_run_records.py::test_the_3_0_0_preregistration_pins_what_the_grid_runs reads every
+  pinned value from the tree. RED seen without the files.
+- The self rubric is 8.0.0 at the 2.9.2 release commit. Every mark was re-verified there by three
+  read-only reviews, each of the 93 refs was checked mechanically, and each changed mark was
+  re-read. The re-verification found a real defect: an empty code search claimed a definitive
+  absence. It was fixed and released as 2.9.2 first, so the rubric pins the fixed commit.

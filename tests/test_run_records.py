@@ -48,6 +48,10 @@ def test_results_name_every_judge_the_grades_recorded(run: Path) -> None:
 _PREREG_2_0_0 = _RUNS / "2.0.0" / "PRE-REGISTRATION.md"
 _RUN_COMMAND_2_0_0 = _RUNS / "2.0.0" / "RUN-COMMAND.md"
 _TARGETS_2_0_0 = ("mattermost", "mbedtls", "self", "entropic")
+_PREREG_3_0_0 = _RUNS / "3.0.0" / "PRE-REGISTRATION.md"
+_RUN_COMMAND_3_0_0 = _RUNS / "3.0.0" / "RUN-COMMAND.md"
+## The 2.9.2 release commit, the clew the 3.0.0 grid measures and self's rubric pins (#86).
+_CLEW_3_0_0 = "3877b9029b30d63c7912d1226d3c0f6ec9184fd4"
 
 
 ## @brief The 2.0.0 pre-registration pins what the grid will actually run.
@@ -97,3 +101,39 @@ def test_the_2_0_0_preregistration_pins_what_the_grid_runs() -> None:
     assert replicates and set(replicates) == {"5"}, replicates
     assert "Replicates **5**" in text
     assert "1.4.0-final" not in commands, "the 2.0.0 run stands alone; no 1.4.0 comparator"
+
+
+def test_the_3_0_0_preregistration_pins_what_the_grid_runs() -> None:
+    """#86 (owner Q/A 2026-12-04):
+    - Sonnet and Haiku both answer;
+    - N = 5 with a one-replicate dry run kept as replicate 1, and no time bound;
+    - self re-pinned to the 2.9.2 release commit (rubric 8.0.0).
+
+    Every value is read from the tree, not restated: the grader fingerprint, each rubric's judge,
+    version and commit, and the models and replicates of every command in RUN-COMMAND.md.
+
+    @brief The 3.0.0 pre-registration agrees with the grader, the rubrics and the run command.
+    """
+    import re
+
+    import yaml
+
+    from acceptance.grader import score
+
+    text = _PREREG_3_0_0.read_text(encoding="utf-8")
+    commands = _RUN_COMMAND_3_0_0.read_text(encoding="utf-8")
+    assert f"`{score.grader_fingerprint()}`" in text
+    for target in _TARGETS_2_0_0:
+        rubric = yaml.safe_load(
+            (_RUNS.parent / "targets" / target / "questions.yaml").read_text(encoding="utf-8")
+        )
+        assert f"`{rubric['judge']['model']}`" in text, target
+        assert f"{target} {rubric['version']}" in text, (target, rubric["version"])
+    self_rubric = yaml.safe_load(
+        (_RUNS.parent / "targets" / "self" / "questions.yaml").read_text(encoding="utf-8")
+    )
+    assert self_rubric["commit"] == _CLEW_3_0_0 and f"`{_CLEW_3_0_0}`" in text
+    replicates = re.findall(r"--replicates (\d+)", commands)
+    assert replicates and set(replicates) <= {"1", "5"} and "5" in replicates, replicates
+    for models in re.findall(r"--models ([^\\\n]+)", commands):
+        assert models.split() == ["claude-sonnet-5-5", "claude-haiku-5-5"], models
