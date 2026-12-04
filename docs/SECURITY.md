@@ -137,6 +137,16 @@ by commit SHA and bounds its dependency versions, which narrows the window for a
 substitution. It does not eliminate the position: a compromised release of a dependency is a
 compromise of clew.
 
+Two narrower positions, accepted rather than fixed (2.9, #93 S8; owner Q/A 2026-12-03):
+- **This repository's `knots` complexity hook builds its crate dependencies unlocked.**
+  pre-commit's rust language runs `cargo install --path .` without `--locked`, so the
+  `Cargo.lock` knots commits is ignored. Its dependencies resolve to the newest compatible
+  releases when the hook environment is first built on a machine or in CI; pre-commit then
+  caches that build per rev. Running the binary from PATH at one `--locked` version was
+  considered. It was declined for the per-machine install it needs.
+- **Dependabot watches the GitHub Actions pins, not the pre-commit hook revs.** Those revs are
+  pinned by commit and change only when updated by hand.
+
 ### 9. The wiki hub and issue fetching reach beyond the build
 
 Two wiki features, both off by default, widen what a running clew touches:
