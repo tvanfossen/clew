@@ -146,6 +146,7 @@ After 3.0.0 (owner 2026-12-04): clew in actual use rather than in an acceptance 
 
 | version | headline |
 |---|---|
+| 2.9.2 | an empty code search says what the code corpus covers (function bodies) and where else to look, instead of claiming a definitive absence; found while re-pinning the self rubric, fixed before the 3.0.0 grid |
 | 2.9.1 | the state root is created private where it is born, closing the one gap the 2.9.0 release smoke test found in #93's I5 fix |
 | 2.9.0 | security fixes from the pre-3.0.0 security pass (#93): every verified finding fixed, or accepted on the owner's decision; see docs/SECURITY.md "2.9.0" |
 | 2.8.0 | guard profiles: per-path rules (`guard.validate.paths`), a kernel-doc profile, patch-header validation, and the C functions a patch adds, removes and modifies, read from the patch alone |

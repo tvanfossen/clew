@@ -16,7 +16,7 @@
 parameters:
   - name: clewVersion
     type: string
-    default: "2.9.1"
+    default: "2.9.2"
   - name: wikiRepository
     type: string
   - name: wikiBranch
