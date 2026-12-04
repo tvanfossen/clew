@@ -129,6 +129,7 @@ repair passes, from 90.50% judge errors down to 0.00%, because the usage windows
 
 | version | headline |
 |---|---|
+| 2.8.0 | guard profiles: per-path rules (`guard.validate.paths`), a kernel-doc profile, patch-header validation, and the C functions a patch adds, removes and modifies, read from the patch alone |
 | 2.7.0 | build variants (`requirements.variants`, `--variant`, per-variant sites and evidence); audiences that drop sections, internal-only prose; an in-repository product table (`requirements.master`); a repository's own Sphinx extensions; Ceedling coverage at file level; the requirement catalog exported to GitHub issues or Azure DevOps work items |
 | 2.6.0 | declared cross-system flows (`*.flow.yaml`, pages, `migrate-puml`, steps resolved through bus tags, the unresolved-steps ratchet); ctypes FFI edges; CI by functional area (the suite once per need; release reuses main's green run) |
 | 2.5.0 | shared host: every reply names its revision, `target: repo@rev`, `clew host add/fetch`, host tokens behind a reverse proxy (dossier and search only); the daemon counts its own use |
